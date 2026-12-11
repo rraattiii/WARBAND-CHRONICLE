@@ -1,0 +1,6 @@
+bin/
+obj/
+*.sav
+*.json
+*.bundle
+*.zip
