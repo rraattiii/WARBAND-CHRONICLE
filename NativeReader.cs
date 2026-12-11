@@ -8,10 +8,12 @@ sealed class NativeReader(SaveReader reader, string directory)
     private const int Prisoner = 0x01;
     private const int QuestActive = 0x100;
     private const int QuestFinished = 0x200;
+    private const ulong TicksPerHour = 100_000;
 
     private record Troop(string Id, string Name, bool IsHero);
     private record Stack(int TroopId, string Id, string Name, int Count, int RawWounded, bool IsPrisoner);
     private record Quest(int QuestId, string Id, string Title, int Progression);
+    private record Player(int Level, uint Gold, long GoldOffset, float Health, long MaxHealth, long PartyLimit);
 
     public object Read(string player, int level, float rawDate, ulong ticks)
     {
@@ -25,10 +27,10 @@ sealed class NativeReader(SaveReader reader, string directory)
         reader.Skip((long)TableCount("simple_triggers") * 8);
         var activeQuests = ReadQuests(quests);
         SkipWorldTables();
-        var (partyName, stacks) = ReadParties(troops, player);
+        var (partyName, stacks, morale) = ReadParties(troops, player);
         SkipStackDetails(stacks, troops);
         SkipMapEvents();
-        var (troopLevel, gold, goldOffset) = ReadTroops(troops.Length);
+        var hero = ReadTroops(troops.Length);
         reader.Skip(42 * 4);
         int items = TableCount("item_kinds1");
         for (int i = 0; i < items; i++)
@@ -37,29 +39,35 @@ sealed class NativeReader(SaveReader reader, string directory)
         if (reader.Position != reader.BaseStream.Length)
             throw new InvalidDataException($"Unexpected trailing data at byte {reader.Position}");
 
+        var (campaignDate, campaignTime) = CampaignClock(rawDate, ticks);
         return new {
-            campaignDate = CampaignDate(rawDate, ticks),
+            campaignDate, campaignTime,
             partyNameMatchesPlayer = partyName == player,
-            troopLevel, levelMatchesHeader = troopLevel == level,
-            gold, goldOffset,
+            troopLevel = hero.Level, levelMatchesHeader = hero.Level == level,
+            hero.Gold, hero.GoldOffset, hero.Health, hero.MaxHealth,
+            healthPercent = 100.0 * hero.Health / hero.MaxHealth,
+            hero.PartyLimit, morale,
             memberCount = stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count),
             prisonerCount = stacks.Where(s => s.IsPrisoner).Sum(s => (long)s.Count),
             stacks, activeQuests
         };
     }
 
-    private static string CampaignDate(float rawDate, ulong ticks)
+    private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
     {
         // Native's game_get_date_text starts at March 23, 1257 and uses
         // a leap day every fourth year. The header stores hours as a float.
-        double hours = ticks / 100_000.0;
+        double hours = (double)ticks / TicksPerHour;
         if (Math.Abs(hours - rawDate) > Math.Max(0.00001, hours * 1e-6))
             throw new InvalidDataException("Header date and game clock disagree");
         var calendar = new JulianCalendar();
         var start = calendar.ToDateTime(1257, 3, 23, 0, 0, 0, 0);
-        var date = start.AddDays(Math.Floor(hours / 24));
-        return FormattableString.Invariant(
+        var date = start.AddDays(ticks / (24 * TicksPerHour));
+        string day = FormattableString.Invariant(
             $"{calendar.GetYear(date):D4}-{calendar.GetMonth(date):D2}-{calendar.GetDayOfMonth(date):D2}");
+        // The stored hour counter spans days. Convert only the remainder to time of day.
+        ulong minutes = ticks % (24 * TicksPerHour) * 60 / TicksPerHour;
+        return (day, FormattableString.Invariant($"{minutes / 60:D2}:{minutes % 60:D2}"));
     }
 
     private int TableCount(string table, int? expected = null)
@@ -160,11 +168,12 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (string Name, Stack[] Stacks) ReadParties(Troop[] troops, string player)
+    private (string Name, Stack[] Stacks, float Morale) ReadParties(Troop[] troops, string player)
     {
         int parties = reader.Count("party", 4);
         reader.Skip(4); // Lifetime number created.
         string name = "";
+        float morale = 0;
         Stack[]? stacks = null;
         for (int i = 0; i < parties; i++) {
             if (!reader.ValidRecord())
@@ -183,14 +192,20 @@ sealed class NativeReader(SaveReader reader, string directory)
             }
             reader.Skip(4 + 1); // Bearing and renamed flag.
             SkipText();
-            reader.Skip(9 * 4 + 8); // Morale through marshall, then ignore-player timer.
+            float partyMorale = reader.ReadSingle();
+            if (i == 0) {
+                if (!float.IsFinite(partyMorale))
+                    throw new InvalidDataException($"Invalid morale at byte {reader.Position - 4}");
+                morale = partyMorale;
+            }
+            reader.Skip(8 * 4 + 8); // Hunger through marshall, then ignore-player timer.
             reader.Skip(6 * 4 + 2 * 4 + 1); // Map icons and post-1161 attachment fields.
             reader.SkipArray("attached party", 4);
             reader.SkipArray("particle system", 4);
             SkipNotes();
             SkipSlots();
         }
-        return (name, stacks ?? throw new InvalidDataException("Missing main party"));
+        return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
     }
 
     private Stack[] ReadStacks(Troop[] troops, string player)
@@ -235,13 +250,45 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (int Level, uint Gold, long Offset) ReadTroops(int expected)
+    private (long MaxHealth, long PartyLimit) ReadPlayerLimits()
+    {
+        // Native's game_get_party_companion_limit reads renown from troop slot 7.
+        const int renownSlot = 7;
+        int slots = reader.Count("player slot", 8);
+        long renown = 0;
+        if (slots > renownSlot) {
+            reader.Skip(renownSlot * 8);
+            renown = reader.ReadInt64();
+            slots -= renownSlot + 1;
+        }
+        reader.Skip(slots * 8L);
+        int strength = reader.ReadInt32();
+        reader.Skip(2 * 4); // Agility and intelligence.
+        int charisma = reader.ReadInt32();
+        reader.Skip(7 * 4); // Proficiencies.
+
+        // Native skills.txt IDs 1 and 36. Each byte stores the lower ID first.
+        Span<byte> skills = stackalloc byte[24];
+        reader.BaseStream.ReadExactly(skills);
+        int leadership = skills[0] >> 4;
+        int ironflesh = skills[18] & 0x0f;
+        long maxHealth = 35L + strength + 2 * ironflesh;
+        long partyLimit = 30L + charisma + 5 * leadership + renown / 25;
+        if (maxHealth <= 0 || partyLimit <= 0)
+            throw new InvalidDataException("Invalid Native player attributes");
+        return (maxHealth, partyLimit);
+    }
+
+    private Player ReadTroops(int expected)
     {
         int count = TableCount("troops", expected);
-        (int Level, uint Gold, long Offset) player = default;
+        Player? player = null;
+        var (maxHealth, partyLimit) = ReadPlayerLimits();
         for (int i = 0; i < count; i++) {
-            SkipSlots();
-            reader.Skip(4 * 4 + 7 * 4 + 24); // Attributes, proficiencies and packed skills.
+            if (i != 0) {
+                SkipSlots();
+                reader.Skip(4 * 4 + 7 * 4 + 24); // Attributes, proficiencies and packed skills.
+            }
             SkipNotes();
             ulong flags = reader.ReadUInt64();
             reader.Skip(4 * 4); // Site and unspent points.
@@ -249,18 +296,21 @@ sealed class NativeReader(SaveReader reader, string directory)
             if ((flags & Hero) != 0) {
                 long offset = reader.Position;
                 uint gold = reader.ReadUInt32();
-                if (i == 0)
-                    player = (level, gold, offset);
-                reader.Skip(12 + (96 + 10) * 8 + 4 * 8); // Stats, inventory, equipment, face.
+                reader.Skip(4); // Experience.
+                float health = reader.ReadSingle();
+                if (i == 0) {
+                    if (!float.IsFinite(health))
+                        throw new InvalidDataException($"Invalid player health at byte {reader.Position - 4}");
+                    player = new Player(level, gold, offset, health, maxHealth, partyLimit);
+                }
+                reader.Skip(4 + (96 + 10) * 8 + 4 * 8); // Faction, inventory, equipment, face.
                 if (reader.ReadBoolean()) {
                     SkipText();
                     SkipText();
                 }
-            } else if (i == 0) {
-                throw new InvalidDataException("Player troop lacks the hero inventory flag");
             }
             reader.Skip(4); // Troop class.
         }
-        return player;
+        return player ?? throw new InvalidDataException("Player troop lacks the hero inventory flag");
     }
 }

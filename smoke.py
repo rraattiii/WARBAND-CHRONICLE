@@ -41,19 +41,25 @@ with tempfile.TemporaryDirectory() as folder:
     def quest(status, title):
         return pack('<4i', status, -1, 0, 0) + string(title) + bytes(8) + notes + bytes(4)
     def troop(hero):
-        stats = bytes(4 + 68) + notes + pack('<Q5i', 16 if hero else 0, 0, 0, 0, 0, 7)
-        inventory = pack('<I', 3456) + bytes(12 + 106 * 8 + 32 + 1) if hero else b''
-        return stats + inventory + bytes(4)
+        if not hero:
+            return bytes(4 + 68) + notes + pack('<Q5i', 0, 0, 0, 0, 0, 7) + bytes(4)
+        slots = pack('<i', 9) + bytes(7 * 8) + pack('<2q', 76, 12)
+        skills = bytearray(24)
+        skills[0] = 0x34    # Leadership 3, trade 4.
+        skills[18] = 0x52   # Ironflesh 2, next skill 5.
+        stats = pack('<4i', 11, 8, 6, 10) + bytes(7 * 4) + skills
+        hero_data = pack('<Q5iIifi', 16, 0, 0, 0, 0, 7, 3456, 900, 27.5, 0)
+        return slots + stats + notes + hero_data + bytes(106 * 8 + 32 + 1 + 4)
 
     # Nine elapsed days cross the March/April boundary in the Native calendar.
-    prefix = (header + string('Slot') + string('René') + pack('<ifQ', 7, 216, 21600000)
+    prefix = (header + string('Slot') + string('René') + pack('<ifQ', 7, 233.75, 23375000)
               + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
     before_parties = (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', 2)
                       + quest(0x105, 'Pending') + quest(0x300, 'Done') + bytes(5*4))
     party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
              + bytes(68) + pack('<i', 3) + pack('<4i', 0, 1, 0, 0)
              + pack('<4i', 1, 4, 2, 0) + pack('<4i', 1, 2, 0, 1)
-             + bytes(5) + string('') + bytes(77 + 8) + notes + bytes(4))
+             + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
     full = (before_parties + party + bytes(2*136) + pack('<3i', 0, 0, 2)
             + troop(True) + troop(False) + bytes(42*4 + 4 + 32))
     args = ('--native', module)
@@ -61,6 +67,9 @@ with tempfile.TemporaryDirectory() as folder:
     native = parsed['native']
     assert parsed['bytesParsed'] == len(full)
     assert native['campaignDate'] == '1257-04-01'
+    assert native['campaignTime'] == '17:45'
+    assert (native['health'], native['maxHealth'], native['healthPercent']) == (27.5, 50, 55)
+    assert native['partyLimit'] == 58 and native['morale'] == 0.625
     assert native['gold'] == 3456 and native['levelMatchesHeader']
     assert native['partyNameMatchesPlayer'] and native['memberCount'] == 5
     assert native['prisonerCount'] == 2 and native['stacks'][1]['rawWounded'] == 2

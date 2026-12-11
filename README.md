@@ -22,7 +22,12 @@ $after = (Get-FileHash -LiteralPath $slot -Algorithm SHA256).Hash
 $before -eq $after
 ```
 
-The local JSON contains private campaign data. The `native` object reports the date, player gold, troop level, main-party stacks, member and prisoner totals, and active quests. Members include the player. Stack names come from the module definitions except for the player. Treat `rawWounded` as a stored count pending a comparison with the party screen.
+The local JSON contains private campaign data. The `native` object reports campaign date and time, player gold, troop level, health, party limit, morale, main-party stacks, member and prisoner totals, and active quests. Members include the player. Stack names come from the module definitions except for the player.
+
+- `campaignTime` uses the game clock modulo one day and displays whole minutes. The raw hour counter can exceed 23.
+- `health` is the hero's saved hit points. `maxHealth` uses the [Native health formula](https://steamsolo.com/guide/warband-native-1-174-character-creation-attributes-skills-and-progression-mount-blade-warband/) of 35 plus Strength plus twice Ironflesh. `healthPercent` uses both values. The stack's `rawWounded` count is separate.
+- `partyLimit` follows Native's `game_get_party_companion_limit` script. It adds Charisma, five times Leadership and one place per 25 renown to the base of 30.
+- `morale` is the main party's saved floating-point value. The thresholds for the game's text labels remain unverified.
 
 Native mode checks the WRDR signature, version 1174, module number 0, nine table sizes, player and main-party identifiers, record bounds and exact end of file. It reads the player hero's unsigned gold field and walks variable-length party records. Quest progression uses [state flags](https://mbcommands.fandom.com/wiki/Operations#Quests) with bit 8 active and bit 9 finished. The date follows Native's `game_get_date_text` from March 23, 1257 with a leap year every four years. The raw calendar counters remain available for comparison.
 
@@ -31,6 +36,6 @@ Native mode checks the WRDR signature, version 1174, module number 0, nine table
 
 The prefix reader accepts candidate versions 1137–1199 and checks WRDR. It decodes little-endian numbers and strict UTF-8 strings. Only the extended mode checks the layout beyond the log. Structural checks can miss corruption within skipped fields. A matching module number alone cannot identify Native.
 
-One real Native 1.174 slot passed the structural checks and a before/after SHA-256 comparison. The campaign date agreed with a dated journal entry. A controlled second slot is still needed to check time advances, recruitment costs, troop changes and quest transitions. Synthetic tests cover parser behavior without game assets or saves.
+Two successive Native 1.174 saves passed the structural checks and before/after SHA-256 comparisons. The game-created backup matched the original slot byte for byte. The date, time of day, gold, health, party size and capacity, and prisoner count agreed with in-game observations. Recruitment costs, troop changes and quest transitions still need controlled comparisons. Synthetic tests cover parser behavior without game assets or saves.
 
 Verify Native troop IDs, lord relation slots and settlement ownership slots against controlled observations. Defer mods. Store snapshots only after reliable campaign grouping. Balance deltas measure net change. A changed owner between saves does not establish the siege time or intermediate owners. Handle restored older saves as separate branches.
