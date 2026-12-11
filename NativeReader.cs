@@ -5,13 +5,19 @@ using System.Globalization;
 sealed class NativeReader(SaveReader reader, string directory)
 {
     private const int Hero = 0x10;
+    private const int Mounted = 0x400;
     private const int Prisoner = 0x01;
     private const int QuestActive = 0x100;
     private const int QuestFinished = 0x200;
     private const ulong TicksPerHour = 100_000;
 
-    private record Troop(string Id, string Name, bool IsHero);
-    private record Stack(int TroopId, string Id, string Name, int Count, int RawWounded, bool IsPrisoner);
+    private enum WageGroup { Regular, Mercenary, Companion, Unpaid }
+    private record Troop(string Id, string Name, bool IsHero, WageGroup Group);
+    private record Stack(int TroopId, string Id, string Name, int Count, int RawWounded, bool IsPrisoner)
+    {
+        public int WeeklyWagePerTroop { get; set; }
+        public long WeeklyWages => (long)WeeklyWagePerTroop * Count;
+    }
     private record Quest(int QuestId, string Id, string Title, int Progression);
     private record Player(int Level, uint Gold, long GoldOffset, float Health, long MaxHealth, long PartyLimit);
 
@@ -30,7 +36,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         var (partyName, stacks, morale) = ReadParties(troops, player);
         SkipStackDetails(stacks, troops);
         SkipMapEvents();
-        var hero = ReadTroops(troops.Length);
+        var hero = ReadTroops(troops, stacks);
         reader.Skip(42 * 4);
         int items = TableCount("item_kinds1");
         for (int i = 0; i < items; i++)
@@ -49,6 +55,7 @@ sealed class NativeReader(SaveReader reader, string directory)
             hero.PartyLimit, morale,
             memberCount = stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count),
             prisonerCount = stacks.Where(s => s.IsPrisoner).Sum(s => (long)s.Count),
+            weeklyWages = stacks.Sum(s => s.WeeklyWages),
             stacks, activeQuests
         };
     }
@@ -104,11 +111,21 @@ sealed class NativeReader(SaveReader reader, string directory)
     {
         var rows = Definitions("troops", "trp_");
         var troops = new Troop[rows.Length];
+        var group = WageGroup.Regular;
         for (int i = 0; i < rows.Length; i++) {
             var row = rows[i];
             if (row.Length < 5 || !ulong.TryParse(row[4], out ulong flags))
                 throw new InvalidDataException($"Invalid Native troop definition {i}");
-            troops[i] = new Troop(row[0], row[1].Replace('_', ' '), (flags & Hero) != 0);
+            // Native's wage script uses half-open ranges in the module's troop order.
+            group = row[0] switch {
+                "trp_watchman" => WageGroup.Mercenary,
+                "trp_npc1" => WageGroup.Companion,
+                "trp_kingdom_1_pretender" => WageGroup.Unpaid,
+                "trp_mercenaries_end" or "trp_kingdom_1_lord" or "trp_knight_1_1_wife" => WageGroup.Regular,
+                _ => group
+            };
+            var rate = row[0] is "trp_player" or "trp_kidnapped_girl" ? WageGroup.Unpaid : group;
+            troops[i] = new Troop(row[0], row[1].Replace('_', ' '), (flags & Hero) != 0, rate);
         }
         if (troops[0].Id != "trp_player" || !troops[0].IsHero)
             throw new InvalidDataException("Expected the Native player hero at troop 0");
@@ -250,7 +267,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (long MaxHealth, long PartyLimit) ReadPlayerLimits()
+    private (long MaxHealth, long PartyLimit, int Leadership) ReadPlayerLimits()
     {
         // Native's game_get_party_companion_limit reads renown from troop slot 7.
         const int renownSlot = 7;
@@ -276,14 +293,36 @@ sealed class NativeReader(SaveReader reader, string directory)
         long partyLimit = 30L + charisma + 5 * leadership + renown / 25;
         if (maxHealth <= 0 || partyLimit <= 0)
             throw new InvalidDataException("Invalid Native player attributes");
-        return (maxHealth, partyLimit);
+        return (maxHealth, partyLimit, leadership);
     }
 
-    private Player ReadTroops(int expected)
+    private static int WeeklyWage(WageGroup group, int level, ulong flags, int leadership)
     {
-        int count = TableCount("troops", expected);
+        if (group == WageGroup.Unpaid)
+            return 0;
+        if (level < 0)
+            throw new InvalidDataException("Invalid troop level for weekly wages");
+
+        // Preserve game_get_troop_wage's integer divisions before multiplying by stack size.
+        checked {
+            long wage = (level + 3L) * (level + 3L) / 25;
+            if (group != WageGroup.Companion && (flags & Mounted) != 0)
+                wage = wage * 5 / 3;
+            if (group == WageGroup.Mercenary)
+                wage = wage * 3 / 2;
+            if (group == WageGroup.Companion)
+                wage *= 2;
+            wage = wage * (100 - 5 * leadership) / 100;
+            return (int)Math.Max(1, wage);
+        }
+    }
+
+    private Player ReadTroops(Troop[] troops, Stack[] stacks)
+    {
+        int count = TableCount("troops", troops.Length);
+        var members = stacks.Where(stack => !stack.IsPrisoner).ToLookup(stack => stack.TroopId);
         Player? player = null;
-        var (maxHealth, partyLimit) = ReadPlayerLimits();
+        var (maxHealth, partyLimit, leadership) = ReadPlayerLimits();
         for (int i = 0; i < count; i++) {
             if (i != 0) {
                 SkipSlots();
@@ -293,6 +332,8 @@ sealed class NativeReader(SaveReader reader, string directory)
             ulong flags = reader.ReadUInt64();
             reader.Skip(4 * 4); // Site and unspent points.
             int level = reader.ReadInt32();
+            foreach (var stack in members[i])
+                stack.WeeklyWagePerTroop = WeeklyWage(troops[i].Group, level, flags, leadership);
             if ((flags & Hero) != 0) {
                 long offset = reader.Position;
                 uint gold = reader.ReadUInt32();

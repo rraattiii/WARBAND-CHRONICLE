@@ -7,7 +7,7 @@ If starting fresh, clone the included Git bundle with git clone Chronicle.bundle
 1. With .NET 10 SDK run dotnet build and optionally python smoke.py (Python 3, synthetic fixtures only).
 2. Resolve Windows Documents via [Environment]::GetFolderPath('MyDocuments'). Locate Mount&Blade Warband Savegames under it, then Native. Select a completed single-player slot with the game closed. Run dotnet run --no-build -- "FULL_PATH_TO_SLOT.sav" locally. Compare Get-FileHash before and after. Keep output private.
 3. Compare name and level with the game. Record only pass/fail, version, signature and offsets. Compare two slots of the same campaign before and after a known time advance. Check raw date and calendar against the UI before deriving elapsed days. Inspect whether the log contains useful recent events. If parsing fails, identify the first divergent field locally. Do not guess offsets from text searches.
-4. Next gate is exact denars and party counts before and after one recruitment. No UI until this works. Keep actual saves out of tests and Git. No OCR, memory access, writing saves, network calls or analytics.
+4. Compare exact denars and party counts before and after one recruitment. Keep actual saves out of tests and Git. No OCR, memory access, writing saves, network calls or analytics.
 
 ## Native 1.174 campaign check
 
@@ -27,6 +27,7 @@ The local JSON contains private campaign data. The `native` object reports campa
 - `campaignTime` uses the game clock modulo one day and displays whole minutes. The raw hour counter can exceed 23.
 - `health` is the hero's saved hit points. `maxHealth` uses the [Native health formula](https://steamsolo.com/guide/warband-native-1-174-character-creation-attributes-skills-and-progression-mount-blade-warband/) of 35 plus Strength plus twice Ironflesh. `healthPercent` uses both values. The stack's `rawWounded` count is separate.
 - `partyLimit` follows Native's `game_get_party_companion_limit` script. It adds Charisma, five times Leadership and one place per 25 renown to the base of 30.
+- `weeklyWages` calculates the current main-party payroll using Native's `game_get_troop_wage` and `game_get_total_wage`. Each stack includes `weeklyWagePerTroop` and `weeklyWages`. The rate uses saved troop level, mounted status, module troop ranges and player Leadership. The calculation truncates each integer division before multiplying by stack size. Wounded members count toward payroll. Prisoners and exempt troops cost zero. Actual payday deductions can vary with time spent resting in a center.
 - `morale` is the main party's saved floating-point value. The thresholds for the game's text labels remain unverified.
 
 Native mode checks the WRDR signature, version 1174, module number 0, nine table sizes, player and main-party identifiers, record bounds and exact end of file. It reads the player hero's unsigned gold field and walks variable-length party records. Quest progression uses [state flags](https://mbcommands.fandom.com/wiki/Operations#Quests) with bit 8 active and bit 9 finished. The date follows Native's `game_get_date_text` from March 23, 1257 with a leap year every four years. The raw calendar counters remain available for comparison.
@@ -36,6 +37,8 @@ Native mode checks the WRDR signature, version 1174, module number 0, nine table
 
 The prefix reader accepts candidate versions 1137–1199 and checks WRDR. It decodes little-endian numbers and strict UTF-8 strings. Only the extended mode checks the layout beyond the log. Structural checks can miss corruption within skipped fields. A matching module number alone cannot identify Native.
 
-Two successive Native 1.174 saves passed the structural checks and before/after SHA-256 comparisons. The game-created backup matched the original slot byte for byte. The date, time of day, gold, health, party size and capacity, and prisoner count agreed with in-game observations. Recruitment costs, troop changes and quest transitions still need controlled comparisons. Synthetic tests cover parser behavior without game assets or saves.
+Successive Native 1.174 saves passed structural and before/after SHA-256 checks. An observed recruitment matched the gold and roster changes, village volunteer records and displayed weekly wages. The wage modifiers for other troop groups have synthetic coverage. Quest transitions still need a controlled comparison.
+
+Full health matched the game. One earlier partial-health observation differed from the percentage calculated from the saved hit points. Recheck it with a paused, same-instant observation and save before changing the formula.
 
 Verify Native troop IDs, lord relation slots and settlement ownership slots against controlled observations. Defer mods. Store snapshots only after reliable campaign grouping. Balance deltas measure net change. A changed owner between saves does not establish the siege time or intermediate owners. Handle restored older saves as separate branches.

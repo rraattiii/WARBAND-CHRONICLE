@@ -45,7 +45,7 @@ try {
     }));
     return 0;
 }
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException) {
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or OverflowException) {
     Console.Error.WriteLine($"Cannot read save: {e.Message}");
     return 1;
 }

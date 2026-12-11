@@ -34,21 +34,24 @@ with tempfile.TemporaryDirectory() as folder:
     for name in ('triggers', 'simple_triggers', 'info_pages', 'scenes',
                  'factions', 'party_templates', 'item_kinds1'):
         table(name)
-    table('troops', ['trp_player Player Players 0 16', 'trp_helper Test_Helper Helpers 0 0'])
+    table('troops', ['trp_player Player Players 0 16', 'trp_helper Test_Helper Helpers 0 0',
+                     'trp_watchman Merc Mercs 0 1024', 'trp_mercenaries_end End End 0 0',
+                     'trp_npc1 Companion Companions 0 1040', 'trp_kingdom_1_lord Lord Lords 0 16',
+                     'trp_kingdom_1_pretender Claimant Claimants 0 16'])
     table('quests', ['qst_open', 'qst_finished'])
 
     notes = (string('') + bytes(9)) * 16
     def quest(status, title):
         return pack('<4i', status, -1, 0, 0) + string(title) + bytes(8) + notes + bytes(4)
-    def troop(hero):
-        if not hero:
-            return bytes(4 + 68) + notes + pack('<Q5i', 0, 0, 0, 0, 0, 7) + bytes(4)
+    def troop(flags, level):
+        if not flags & 16:
+            return bytes(4 + 68) + notes + pack('<Q5i', flags, 0, 0, 0, 0, level) + bytes(4)
         slots = pack('<i', 9) + bytes(7 * 8) + pack('<2q', 76, 12)
         skills = bytearray(24)
         skills[0] = 0x34    # Leadership 3, trade 4.
         skills[18] = 0x52   # Ironflesh 2, next skill 5.
         stats = pack('<4i', 11, 8, 6, 10) + bytes(7 * 4) + skills
-        hero_data = pack('<Q5iIifi', 16, 0, 0, 0, 0, 7, 3456, 900, 27.5, 0)
+        hero_data = pack('<Q5iIifi', flags, 0, 0, 0, 0, level, 3456, 900, 27.5, 0)
         return slots + stats + notes + hero_data + bytes(106 * 8 + 32 + 1 + 4)
 
     # Nine elapsed days cross the March/April boundary in the Native calendar.
@@ -56,12 +59,16 @@ with tempfile.TemporaryDirectory() as folder:
               + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
     before_parties = (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', 2)
                       + quest(0x105, 'Pending') + quest(0x300, 'Done') + bytes(5*4))
+    # Include wounded members, a prisoner of the same type, a mounted mercenary,
+    # a mounted companion, a regular at the wage floor and an unpaid claimant.
+    stacks = [(0, 1, 0, 0), (1, 4, 2, 0), (1, 2, 0, 1), (2, 2, 0, 0),
+              (4, 1, 0, 0), (3, 3, 0, 0), (6, 1, 0, 0)]
     party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
-             + bytes(68) + pack('<i', 3) + pack('<4i', 0, 1, 0, 0)
-             + pack('<4i', 1, 4, 2, 0) + pack('<4i', 1, 2, 0, 1)
+             + bytes(68) + pack('<i', len(stacks)) + b''.join(pack('<4i', *s) for s in stacks)
              + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
-    full = (before_parties + party + bytes(2*136) + pack('<3i', 0, 0, 2)
-            + troop(True) + troop(False) + bytes(42*4 + 4 + 32))
+    troops = [(16, 7), (0, 7), (1024, 8), (0, 2), (1040, 7), (16, 12), (16, 20)]
+    full = (before_parties + party + bytes(4*136) + pack('<3i', 0, 0, len(troops))
+            + b''.join(troop(*t) for t in troops) + bytes(42*4 + 4 + 32))
     args = ('--native', module)
     parsed = json.loads(check(full, 0, *args))
     native = parsed['native']
@@ -71,8 +78,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert (native['health'], native['maxHealth'], native['healthPercent']) == (27.5, 50, 55)
     assert native['partyLimit'] == 58 and native['morale'] == 0.625
     assert native['gold'] == 3456 and native['levelMatchesHeader']
-    assert native['partyNameMatchesPlayer'] and native['memberCount'] == 5
+    assert native['partyNameMatchesPlayer'] and native['memberCount'] == 12
     assert native['prisonerCount'] == 2 and native['stacks'][1]['rawWounded'] == 2
+    assert [s['weeklyWagePerTroop'] for s in native['stacks']] == [0, 3, 0, 7, 6, 1, 0]
+    assert [s['weeklyWages'] for s in native['stacks']] == [0, 12, 0, 14, 6, 3, 0]
+    assert native['weeklyWages'] == 35
     assert [q['id'] for q in native['activeQuests']] == ['qst_open']
     for bad in (full[:-1], full + b'x', before_parties + pack('<i', -1)):
         assert not check(bad, 1, *args)
