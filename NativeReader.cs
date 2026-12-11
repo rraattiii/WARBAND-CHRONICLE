@@ -11,42 +11,10 @@ sealed class NativeReader(SaveReader reader, string directory)
 
     private enum WageGroup { Regular, Mercenary, Companion, Unpaid }
     private record Troop(string Id, string Name, bool IsHero, WageGroup Group);
-    private record Stack(int TroopId, string Id, string Name, int Count, int RawWounded, bool IsPrisoner)
-    {
-        public int WeeklyWagePerTroop { get; set; }
-        public long WeeklyWages => (long)WeeklyWagePerTroop * Count;
-    }
-    private record QuestNote(int Index, string Text);
-    private record Quest(int QuestId, string Id, string Title, int Progression, int GiverTroopId,
-                         List<QuestNote> Notes)
-    {
-        // Progress is the low byte. The engine can retain several state bits at once.
-        public int ProgressValue => Progression & 0xff;
-        public bool Active => (Progression & 0x100) != 0;
-        public bool Finished => (Progression & 0x200) != 0;
-        public bool Succeeded => (Progression & 0x400) != 0;
-        public bool Failed => (Progression & 0x800) != 0;
-        public bool Concluded => (Progression & 0x1000) != 0;
-
-        public string State => (Finished, Succeeded, Failed) switch {
-            (_, true, true) => "conflicting",
-            (true, true, false) => "completedSuccessfully",
-            (true, false, true) => "failed",
-            (true, false, false) => "finished",
-            _ when Active => "active",
-            _ when Concluded => "concluded",
-            _ when Progression == ProgressValue => "unmarked",
-            _ => "unknown"
-        };
-
-        // Native's start_quest writes the resolved objective to journal note 2.
-        // end_quest and cancel_quest can both clear the journal.
-        public string? Objective => Notes.FirstOrDefault(note => note.Index == 2)?.Text;
-    }
     private record Player(int Level, uint Gold, long GoldOffset, int Experience, float Health,
                           long MaxHealth, long PartyLimit);
 
-    public object Read(string player, int level, float rawDate, ulong ticks)
+    public NativeState Read(string player, int level, float rawDate, ulong ticks)
     {
         var troops = LoadTroops();
         string[] quests = Definitions("quests", "qst_").Select(row => row[0]).ToArray();
@@ -71,19 +39,10 @@ sealed class NativeReader(SaveReader reader, string directory)
             throw new InvalidDataException($"Unexpected trailing data at byte {reader.Position}");
 
         var (campaignDate, campaignTime) = CampaignClock(rawDate, ticks);
-        return new {
-            campaignDate, campaignTime,
-            partyNameMatchesPlayer = partyName == player,
-            troopLevel = hero.Level, levelMatchesHeader = hero.Level == level,
-            hero.Gold, hero.GoldOffset, hero.Experience, hero.Health, hero.MaxHealth,
-            healthPercent = 100.0 * hero.Health / hero.MaxHealth,
-            hero.PartyLimit, morale,
-            memberCount = stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count),
-            prisonerCount = stacks.Where(s => s.IsPrisoner).Sum(s => (long)s.Count),
-            weeklyWages = stacks.Sum(s => s.WeeklyWages),
-            stacks, questStates,
-            activeQuests = questStates.Where(quest => quest.Active && !quest.Finished)
-        };
+        return new NativeState(campaignDate, campaignTime, partyName == player,
+            hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
+            hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
+            stacks, questStates);
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -218,13 +177,13 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (string Name, Stack[] Stacks, float Morale) ReadParties(Troop[] troops, string player)
+    private (string Name, TroopStack[] Stacks, float Morale) ReadParties(Troop[] troops, string player)
     {
         int parties = reader.Count("party", 4);
         reader.Skip(4); // Lifetime number created.
         string name = "";
         float morale = 0;
-        Stack[]? stacks = null;
+        TroopStack[]? stacks = null;
         for (int i = 0; i < parties; i++) {
             if (!reader.ValidRecord())
                 continue;
@@ -258,10 +217,10 @@ sealed class NativeReader(SaveReader reader, string directory)
         return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
     }
 
-    private Stack[] ReadStacks(Troop[] troops, string player)
+    private TroopStack[] ReadStacks(Troop[] troops, string player)
     {
         int count = reader.Count("main party stack", 16);
-        var stacks = new Stack[count];
+        var stacks = new TroopStack[count];
         for (int i = 0; i < count; i++) {
             int id = reader.ReadInt32();
             int quantity = reader.ReadInt32();
@@ -270,13 +229,13 @@ sealed class NativeReader(SaveReader reader, string directory)
             if ((uint)id >= troops.Length || quantity < 0 || wounded < 0 || wounded > quantity)
                 throw new InvalidDataException($"Invalid main party stack at byte {reader.Position - 16}");
             var troop = troops[id];
-            stacks[i] = new Stack(id, troop.Id, id == 0 ? player : troop.Name,
+            stacks[i] = new TroopStack(id, troop.Id, id == 0 ? player : troop.Name,
                 quantity, wounded, (flags & Prisoner) != 0);
         }
         return stacks;
     }
 
-    private void SkipStackDetails(Stack[] stacks, Troop[] troops)
+    private void SkipStackDetails(TroopStack[] stacks, Troop[] troops)
     {
         for (int i = 0; i < stacks.Length; i++) {
             if (troops[stacks[i].TroopId].IsHero)
@@ -350,7 +309,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private Player ReadTroops(Troop[] troops, Stack[] stacks)
+    private Player ReadTroops(Troop[] troops, TroopStack[] stacks)
     {
         int count = TableCount("troops", troops.Length);
         var members = stacks.Where(stack => !stack.IsPrisoner).ToLookup(stack => stack.TroopId);
