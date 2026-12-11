@@ -38,11 +38,27 @@ with tempfile.TemporaryDirectory() as folder:
                      'trp_watchman Merc Mercs 0 1024', 'trp_mercenaries_end End End 0 0',
                      'trp_npc1 Companion Companions 0 1040', 'trp_kingdom_1_lord Lord Lords 0 16',
                      'trp_kingdom_1_pretender Claimant Claimants 0 16'])
-    table('quests', ['qst_open', 'qst_finished'])
+    # The progress byte, lifecycle and outcome flags are independent.
+    quests = [
+        ('qst_open', 0x105, 'active'),
+        ('qst_finished', 0x300, 'finished'),
+        ('qst_success', 0x1603, 'completedSuccessfully'),
+        ('qst_failure', 0x1a00, 'failed'),
+        ('qst_clear', 0, 'unmarked'),
+        ('qst_inconsistent', 0x1e00, 'conflicting'),
+        ('qst_pending', 0x1500, 'active'),
+        ('qst_neutral', 0x1000, 'concluded'),
+        ('qst_progress_only', 0x37, 'unmarked'),
+        ('qst_unknown', 0x2000, 'unknown'),
+    ]
+    table('quests', [key for key, _, _ in quests])
 
     notes = (string('') + bytes(9)) * 16
-    def quest(status, title):
-        return pack('<4i', status, -1, 0, 0) + string(title) + bytes(8) + notes + bytes(4)
+    def quest(key, status):
+        journal = {0: 'Yesterday', 2: 'Visit the café', 7: 'Optional note'} if key == 'qst_open' else {}
+        entries = b''.join(string(journal.get(i, '')) + bytes(9) for i in range(16))
+        return (pack('<4i', status, -1, 0, 0) + string(key) + string('Template {s9}')
+                + string('') + entries + bytes(4))
     def troop(flags, level):
         if not flags & 16:
             return bytes(4 + 68) + notes + pack('<Q5i', flags, 0, 0, 0, 0, level) + bytes(4)
@@ -57,8 +73,8 @@ with tempfile.TemporaryDirectory() as folder:
     # Nine elapsed days cross the March/April boundary in the Native calendar.
     prefix = (header + string('Slot') + string('René') + pack('<ifQ', 7, 233.75, 23375000)
               + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
-    before_parties = (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', 2)
-                      + quest(0x105, 'Pending') + quest(0x300, 'Done') + bytes(5*4))
+    before_parties = (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', len(quests))
+                      + b''.join(quest(key, status) for key, status, _ in quests) + bytes(5*4))
     # Include wounded members, a prisoner of the same type, a mounted mercenary,
     # a mounted companion, a regular at the wage floor and an unpaid claimant.
     stacks = [(0, 1, 0, 0), (1, 4, 2, 0), (1, 2, 0, 1), (2, 2, 0, 0),
@@ -83,7 +99,18 @@ with tempfile.TemporaryDirectory() as folder:
     assert [s['weeklyWagePerTroop'] for s in native['stacks']] == [0, 3, 0, 7, 6, 1, 0]
     assert [s['weeklyWages'] for s in native['stacks']] == [0, 12, 0, 14, 6, 3, 0]
     assert native['weeklyWages'] == 35
-    assert [q['id'] for q in native['activeQuests']] == ['qst_open']
+    assert native['experience'] == 900
+    states = native['questStates']
+    assert [(q['id'], q['progression'], q['state']) for q in states] == quests
+    assert [q['questId'] for q in states] == list(range(len(quests)))
+    assert [q['id'] for q in native['activeQuests']] == ['qst_open', 'qst_pending']
+    assert states[0]['progressValue'] == 5 and states[0]['objective'] == 'Visit the café'
+    assert [note['index'] for note in states[0]['notes']] == [0, 2, 7]
+    assert all('objective' not in q for q in states[1:])
+    assert states[2]['succeeded'] and states[2]['finished'] and states[2]['concluded']
+    assert states[3]['failed'] and not states[3]['succeeded']
+    assert states[5]['failed'] and states[5]['succeeded']
+    assert states[6]['succeeded'] and not states[6]['finished']
     for bad in (full[:-1], full + b'x', before_parties + pack('<i', -1)):
         assert not check(bad, 1, *args)
 print('11 synthetic cases passed')

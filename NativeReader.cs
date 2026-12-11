@@ -7,8 +7,6 @@ sealed class NativeReader(SaveReader reader, string directory)
     private const int Hero = 0x10;
     private const int Mounted = 0x400;
     private const int Prisoner = 0x01;
-    private const int QuestActive = 0x100;
-    private const int QuestFinished = 0x200;
     private const ulong TicksPerHour = 100_000;
 
     private enum WageGroup { Regular, Mercenary, Companion, Unpaid }
@@ -18,8 +16,35 @@ sealed class NativeReader(SaveReader reader, string directory)
         public int WeeklyWagePerTroop { get; set; }
         public long WeeklyWages => (long)WeeklyWagePerTroop * Count;
     }
-    private record Quest(int QuestId, string Id, string Title, int Progression);
-    private record Player(int Level, uint Gold, long GoldOffset, float Health, long MaxHealth, long PartyLimit);
+    private record QuestNote(int Index, string Text);
+    private record Quest(int QuestId, string Id, string Title, int Progression, int GiverTroopId,
+                         List<QuestNote> Notes)
+    {
+        // Progress is the low byte. The engine can retain several state bits at once.
+        public int ProgressValue => Progression & 0xff;
+        public bool Active => (Progression & 0x100) != 0;
+        public bool Finished => (Progression & 0x200) != 0;
+        public bool Succeeded => (Progression & 0x400) != 0;
+        public bool Failed => (Progression & 0x800) != 0;
+        public bool Concluded => (Progression & 0x1000) != 0;
+
+        public string State => (Finished, Succeeded, Failed) switch {
+            (_, true, true) => "conflicting",
+            (true, true, false) => "completedSuccessfully",
+            (true, false, true) => "failed",
+            (true, false, false) => "finished",
+            _ when Active => "active",
+            _ when Concluded => "concluded",
+            _ when Progression == ProgressValue => "unmarked",
+            _ => "unknown"
+        };
+
+        // Native's start_quest writes the resolved objective to journal note 2.
+        // end_quest and cancel_quest can both clear the journal.
+        public string? Objective => Notes.FirstOrDefault(note => note.Index == 2)?.Text;
+    }
+    private record Player(int Level, uint Gold, long GoldOffset, int Experience, float Health,
+                          long MaxHealth, long PartyLimit);
 
     public object Read(string player, int level, float rawDate, ulong ticks)
     {
@@ -31,7 +56,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         reader.SkipArray("global variable", 8);
         reader.Skip((long)TableCount("triggers") * 28);
         reader.Skip((long)TableCount("simple_triggers") * 8);
-        var activeQuests = ReadQuests(quests);
+        var questStates = ReadQuests(quests);
         SkipWorldTables();
         var (partyName, stacks, morale) = ReadParties(troops, player);
         SkipStackDetails(stacks, troops);
@@ -50,13 +75,14 @@ sealed class NativeReader(SaveReader reader, string directory)
             campaignDate, campaignTime,
             partyNameMatchesPlayer = partyName == player,
             troopLevel = hero.Level, levelMatchesHeader = hero.Level == level,
-            hero.Gold, hero.GoldOffset, hero.Health, hero.MaxHealth,
+            hero.Gold, hero.GoldOffset, hero.Experience, hero.Health, hero.MaxHealth,
             healthPercent = 100.0 * hero.Health / hero.MaxHealth,
             hero.PartyLimit, morale,
             memberCount = stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count),
             prisonerCount = stacks.Where(s => s.IsPrisoner).Sum(s => (long)s.Count),
             weeklyWages = stacks.Sum(s => s.WeeklyWages),
-            stacks, activeQuests
+            stacks, questStates,
+            activeQuests = questStates.Where(quest => quest.Active && !quest.Finished)
         };
     }
 
@@ -135,37 +161,44 @@ sealed class NativeReader(SaveReader reader, string directory)
     private void SkipText() => reader.SkipArray("text byte", 1);
     private void SkipSlots() => reader.SkipArray("slot", 8);
 
-    private void SkipNotes()
+    private void ReadNotes(List<QuestNote>? notes = null)
     {
         for (int i = 0; i < 16; i++) {
-            SkipText();
+            if (notes is null) {
+                SkipText();
+            } else {
+                string text = reader.Text();
+                if (!string.IsNullOrWhiteSpace(text))
+                    notes.Add(new QuestNote(i, text));
+            }
             reader.Skip(4 + 4 + 1); // Value, tableau ID, availability.
         }
     }
 
-    private List<Quest> ReadQuests(string[] ids)
+    private Quest[] ReadQuests(string[] ids)
     {
         int count = TableCount("quests", ids.Length);
-        var active = new List<Quest>();
+        var quests = new Quest[count];
         for (int i = 0; i < count; i++) {
             int progression = reader.ReadInt32();
-            reader.Skip(12); // Giver, number and start time.
+            int giverTroopId = reader.ReadInt32();
+            reader.Skip(8); // Number and start time.
             string title = reader.Text();
-            SkipText(); // Description.
+            SkipText(); // Module description may contain unresolved placeholders.
             SkipText(); // Giver name.
-            SkipNotes();
+            var notes = new List<QuestNote>();
+            ReadNotes(notes);
             SkipSlots();
-            if ((progression & (QuestActive | QuestFinished)) == QuestActive)
-                active.Add(new Quest(i, ids[i], title, progression));
+            quests[i] = new Quest(i, ids[i], title, progression, giverTroopId, notes);
         }
-        return active;
+        return quests;
     }
 
     private void SkipWorldTables()
     {
         int pages = TableCount("info_pages");
         for (int i = 0; i < pages; i++)
-            SkipNotes();
+            ReadNotes();
         int scenes = TableCount("scenes");
         for (int i = 0; i < scenes; i++)
             SkipSlots();
@@ -175,7 +208,7 @@ sealed class NativeReader(SaveReader reader, string directory)
             reader.Skip(factions * 4L); // One relation per faction.
             SkipText();
             reader.Skip(1 + 4 + 4);
-            SkipNotes();
+            ReadNotes();
         }
         reader.SkipArray("map track", 24);
         int templates = TableCount("party_templates");
@@ -219,7 +252,7 @@ sealed class NativeReader(SaveReader reader, string directory)
             reader.Skip(6 * 4 + 2 * 4 + 1); // Map icons and post-1161 attachment fields.
             reader.SkipArray("attached party", 4);
             reader.SkipArray("particle system", 4);
-            SkipNotes();
+            ReadNotes();
             SkipSlots();
         }
         return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
@@ -328,7 +361,7 @@ sealed class NativeReader(SaveReader reader, string directory)
                 SkipSlots();
                 reader.Skip(4 * 4 + 7 * 4 + 24); // Attributes, proficiencies and packed skills.
             }
-            SkipNotes();
+            ReadNotes();
             ulong flags = reader.ReadUInt64();
             reader.Skip(4 * 4); // Site and unspent points.
             int level = reader.ReadInt32();
@@ -337,12 +370,12 @@ sealed class NativeReader(SaveReader reader, string directory)
             if ((flags & Hero) != 0) {
                 long offset = reader.Position;
                 uint gold = reader.ReadUInt32();
-                reader.Skip(4); // Experience.
+                int experience = reader.ReadInt32();
                 float health = reader.ReadSingle();
                 if (i == 0) {
                     if (!float.IsFinite(health))
                         throw new InvalidDataException($"Invalid player health at byte {reader.Position - 4}");
-                    player = new Player(level, gold, offset, health, maxHealth, partyLimit);
+                    player = new Player(level, gold, offset, experience, health, maxHealth, partyLimit);
                 }
                 reader.Skip(4 + (96 + 10) * 8 + 4 * 8); // Faction, inventory, equipment, face.
                 if (reader.ReadBoolean()) {
