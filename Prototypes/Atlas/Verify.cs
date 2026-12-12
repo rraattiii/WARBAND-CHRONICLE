@@ -292,7 +292,7 @@ static class Verify
         w.Switch(false);
         Check(!w.ChangesOnly && !w.Playing && w.FrameIndex==0 && w.Current==real[0] && w.FocusedKingdom==null,"switch reset");
         lines.Add("Control invocation, search, holder-only wash, real/example switch, pause, replay and four speeds passed.");
-        foreach(int n in new[]{0,1,2,7,30,100,300,1000}) {
+        foreach(int n in new[]{0,1,2,3,7,10,30,100,300,1000,5000}) {
             var path=LongHistory(n);
             w.LoadTimeline(path);
             if(n<2) {w.Toggle();Check(!w.Playing,"short history");}
@@ -304,6 +304,8 @@ static class Verify
             Check(n==0 || w.Rail.Labels.Count is >0 and <=10,"date count");
             lines.Add($"{n} records, {w.Rail.Labels.Count} visible dates.");
         }
+        // Jump expectations below refer to the 1,000-record fixture.
+        w.LoadTimeline(LongHistory(1000));
         w.Go(385);Capture("12-Long-Timeline",1600,900);
         w.FilterChanges();w.Jump(1);
         Check(w.FrameIndex==500 && w.Current.Changes is [{Kingdom:null}],"holder jump");

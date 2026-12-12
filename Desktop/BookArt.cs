@@ -42,7 +42,8 @@ static class BookArt
 
     // The grain is horizontal. Sample along its slow axis at one third resolution
     // while retaining all 900 scan lines across the grain.
-    public static readonly Bitmap Wood = Surface(480, 900, canvas => {
+    public static Bitmap Wood => WoodCache.Value;
+    static readonly Lazy<Bitmap> WoodCache = new(() => Surface(480, 900, canvas => {
         canvas.Scale(1f/3f, 1);
         using var shade = SKShader.CreateRadialGradient(new SKPoint(720, 450), 840,
             [SKColor.Parse("815031"), SKColor.Parse("382014"), SKColor.Parse("150C07")],
@@ -54,7 +55,7 @@ static class BookArt
         brush.Color = new SKColor(255, 255, 255, 116);
         brush.BlendMode = SKBlendMode.Luminosity;
         canvas.DrawPaint(brush);
-    });
+    }));
 
     static void Fade(SKCanvas canvas, float x, float y, float w, float h, bool vertical,
                      string[] colors, float[] stops, SKBlendMode mode = SKBlendMode.SrcOver)
@@ -66,7 +67,8 @@ static class BookArt
         canvas.DrawRect(x, y, w, h, paint);
     }
 
-    public static readonly Bitmap Paper = Surface(2368, 1130, canvas => {
+    public static Bitmap Paper => PaperCache.Value;
+    static readonly Lazy<Bitmap> PaperCache = new(() => Surface(2368, 1130, canvas => {
         const float width = 1184, height = 565, fold = width * .32f, page = width - fold;
         canvas.Scale(2);
         canvas.Clear(SKColor.Parse("f2dcad"));
@@ -108,7 +110,7 @@ static class BookArt
         Fade(canvas, 0, 0, w, h, true, mask, [0,.05f,.94f,1], SKBlendMode.DstIn);
         Fade(canvas, 0, 0, w, h, false, mask, [0,.15f,.98f,1], SKBlendMode.DstIn);
         canvas.Restore();
-    });
+    }));
 
     public static Bitmap? LocalLogo()
     {
@@ -127,7 +129,8 @@ static class BookArt
         }
     }
 
-    public static readonly Bitmap Corner = Surface(231, 231, canvas => {
+    public static Bitmap Corner => CornerCache.Value;
+    static readonly Lazy<Bitmap> CornerCache = new(() => Surface(231, 231, canvas => {
         canvas.Scale(3);
         using var paint = new SKPaint { IsAntialias = true };
         using var metal = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(74, 74),
@@ -155,9 +158,10 @@ static class BookArt
             paint.Color = SKColor.Parse("412D19");
             canvas.DrawCircle(x,y,r,paint);
         }
-    });
+    }));
 
-    public static readonly Bitmap Seal = Surface(108, 108, canvas => {
+    public static Bitmap Seal => SealCache.Value;
+    static readonly Lazy<Bitmap> SealCache = new(() => Surface(108, 108, canvas => {
         canvas.Scale(3);
         using var paint = new SKPaint { IsAntialias = true };
         using var wax = SKShader.CreateRadialGradient(new SKPoint(17, 16), 16,
@@ -172,9 +176,10 @@ static class BookArt
         paint.Color = SKColor.Parse("f1bd78");
         using var star = SKPath.ParseSvgPathData("M16.5 6 Q19 14 26.5 16.5 Q19 19 16.5 27 Q14 19 6.5 16.5 Q14 14 16.5 6Z");
         canvas.DrawPath(star,paint);
-    });
+    }));
 
-    public static readonly Bitmap DialogPaper = Surface(960, 800, canvas => {
+    public static Bitmap DialogPaper => DialogPaperCache.Value;
+    static readonly Lazy<Bitmap> DialogPaperCache = new(() => Surface(960, 800, canvas => {
         canvas.Clear(SKColor.Parse("ead09d"));
         using var file = Asset("Pergament.2.jpg");
         using var paper = SKImage.FromEncodedData(file);
@@ -182,7 +187,7 @@ static class BookArt
         canvas.DrawImage(paper, SKRect.Create(960,800), new SKSamplingOptions(SKFilterMode.Linear), multiply);
         foreach (bool vertical in new[] { false, true })
             Fade(canvas, 0, 0, 960, 800, vertical, ["a0845623","00845623","00845623","a0845623"], [0,.04f,.96f,1]);
-    });
+    }));
 
     public static readonly Bitmap Raised = KeyFace(false), Pressed = KeyFace(true);
 

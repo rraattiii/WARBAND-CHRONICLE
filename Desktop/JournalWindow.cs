@@ -344,7 +344,7 @@ sealed partial class JournalWindow : Window
         internal EntryList(Entry[] path, Action<int> select)
         {
             this.path = path;
-            this.select = select;
+            this.select = select; // Rebuild the visible rows once the final page size is known.
             dates = path[0].Info.CampaignDate != path[^1].Info.CampaignDate;
             Margin = new Thickness(-12, 0, 0, 8);
             ColumnDefinitions = new ColumnDefinitions("*,Auto");
@@ -365,6 +365,8 @@ sealed partial class JournalWindow : Window
                 bar.ViewportSize = bar.LargeChange = count;
                 Reveal(current);
             };
+            visible = 1;
+            bar.Maximum = Math.Max(0, path.Length - 1);
         }
 
         internal void Reveal(int index)

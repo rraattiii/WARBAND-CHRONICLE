@@ -18,6 +18,8 @@ sealed class Relief : IDisposable
     readonly byte[] surface = new byte[Pixels];
     readonly int[] buffer = new int[Pixels];
     readonly int[] nearest = new int[Pixels];
+    // Only pixels close to a settlement boundary can change boundary shading.
+    readonly bool[] border = new bool[Pixels];
     readonly float[] tone = new float[Pixels];
     readonly List<(int X, int Y, int Type, float Size, float Tilt)> signs = [];
     readonly (string Code, Point Position)[] sites;
@@ -37,6 +39,14 @@ sealed class Relief : IDisposable
         }
         if (!HasTerrain) Array.Fill(surface, (byte)3);
         Compute(elevation);
+        Parallel.For(0,Height,new ParallelOptions {MaxDegreeOfParallelism=4}, y=>{
+            for(int x=0;x<Width;x++) {
+                int i=y*Width+x, site=nearest[i];
+                border[i]=site>=0 && ((x>0 && nearest[i-1]!=site) || (y>0 && nearest[i-Width]!=site)
+                    || (x>=3 && nearest[i-3]!=site) || (y>=3 && nearest[i-3*Width]!=site)
+                    || (x+2<Width && nearest[i+2]!=site) || (y+2<Height && nearest[i+2*Width]!=site));
+            }
+        });
     }
 
     public static bool Located(Settlement s) => s.X is float x && float.IsFinite(x) && s.Y is float y && float.IsFinite(y);
@@ -259,11 +269,13 @@ sealed class Relief : IDisposable
                 else if(site<0) c=new(237,212,168);
                 else {
                     c=wash[site];
-                    int id=owners[site];
-                    bool Across(int j)=>nearest[j]>=0 && owners[nearest[j]]!=id;
-                    if((x>0 && Across(i-1)) || (y>0 && Across(i-Width))) shade-=98;
-                    else if((x>=3 && Across(i-3)) || (y>=3 && Across(i-3*Width))
-                        || (x+2<Width && Across(i+2)) || (y+2<Height && Across(i+2))) shade-=24;
+                    if (border[i]) {
+                        int id=owners[site];
+                        bool Across(int j)=>nearest[j]>=0 && owners[nearest[j]]!=id;
+                        if((x>0 && Across(i-1)) || (y>0 && Across(i-Width))) shade-=98;
+                        else if((x>=3 && Across(i-3)) || (y>=3 && Across(i-3*Width))
+                            || (x+2<Width && Across(i+2)) || (y+2<Height && Across(i+2))) shade-=24;
+                    }
                 }
                 buffer[i]=unchecked((int)0xff000000) | Limit(c.Red+shade)<<16 | Limit(c.Green+shade)<<8 | Limit(c.Blue+shade);
             }

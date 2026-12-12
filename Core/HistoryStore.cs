@@ -54,6 +54,10 @@ sealed partial class HistoryStore : IDisposable
 
     private void Initialize()
     {
+        // Ordinary reads should not take a write reservation. Check again under
+        // the migration lock so concurrent initializers still see the final schema.
+        using (var probe = Command("PRAGMA user_version"))
+            if (probe.ExecuteScalar() is 6L) return;
         using var tx = db.BeginTransaction();
         using var version = Command("PRAGMA user_version", tx);
         switch ((long)version.ExecuteScalar()!) {

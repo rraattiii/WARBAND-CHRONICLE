@@ -7,8 +7,15 @@ namespace WarbandChronicle;
 public sealed partial class App : Application
 {
     [STAThread]
-    public static void Main(string[] args) => AppBuilder.Configure<App>()
-        .UseWin32().UseSkia().UseHarfBuzz().StartWithClassicDesktopLifetime(args);
+    public static void Main(string[] args)
+    {
+        LocalFiles? files = null;
+        try {
+            files = new(args is ["--db",var profile,..] ? profile : null);
+            AppDomain.CurrentDomain.UnhandledException += (_,e) => files.Log("Unhandled error",e.ExceptionObject as Exception);
+        } catch (Exception) { /* A missing log directory must not prevent the window from opening. */ }
+        AppBuilder.Configure<App>().UseWin32().UseSkia().UseHarfBuzz().StartWithClassicDesktopLifetime(args);
+    }
 
     public override void Initialize()
     {

@@ -184,22 +184,26 @@ sealed class Chart : Control
     static readonly Geometry Gate = Geometry.Parse("M-10 7V-6h2v2h2v-2h2v4h1v-7h2v2h2v-2h2v7h1v-4h2v2h2v-2h2V7Z");
     static readonly Geometry Flag = Geometry.Parse("M0 -10V-18L11 -15L0 -12Z");
 
+    static readonly Pen DotPen=new(Outline,.9), CastlePen=new(Cream,2.8),
+        GatePen=new(Cream,3), FlagPen=new(Outline,1);
+    static readonly IBrush Neutral = Brush.Parse("#98785d");
+
     public static void Mark(DrawingContext dc, Point p, string kind, IBrush ink)
     {
         using var location = dc.PushTransform(Matrix.CreateTranslation(p.X,p.Y));
         if (kind == "Village") {
             dc.DrawEllipse(Cream,null,default,3.6,3.6);
-            dc.DrawEllipse(ink,new Pen(Outline,.9),default,2.7,2.7);
+            dc.DrawEllipse(ink,DotPen,default,2.7,2.7);
         } else if (kind == "Castle") {
-            dc.DrawGeometry(ink,new Pen(Cream,2.8),Keep);
+            dc.DrawGeometry(ink,CastlePen,Keep);
             dc.DrawGeometry(ink,Fine,Keep);
             dc.DrawRectangle(Cream,null,new Rect(-1,1,2,4));
         } else {
             dc.DrawEllipse(Shadow,null,new Point(0,7),13,2.5);
-            dc.DrawGeometry(ink,new Pen(Cream,3),Gate);
+            dc.DrawGeometry(ink,GatePen,Gate);
             dc.DrawGeometry(ink,Fine,Gate);
             dc.DrawRectangle(Cream,Fine,new Rect(-2.5,.5,5,6.5),2,2);
-            dc.DrawGeometry(ink,new Pen(Outline,1),Flag);
+            dc.DrawGeometry(ink,FlagPen,Flag);
             dc.DrawLine(Fine,new Point(0,-11),new Point(0,-7));
         }
     }
@@ -238,7 +242,7 @@ sealed class Chart : Control
             var p=Screen(s);
             bool chosen=selected==s.Code, hot=hover==s.Code;
             var change=changes.GetValueOrDefault(s.Code);
-            using var alpha=dc.PushOpacity(focus!=null && s.FactionId!=focus && !hot && !chosen ? .49 : 1);
+            using var alpha=focus!=null && s.FactionId!=focus && !hot && !chosen ? dc.PushOpacity(.49) : default;
             double radius=s.Kind=="Town" ? 18 : s.Kind=="Castle" ? 11 : 7;
             if(chosen) Ring(dc,p,radius+(change==null ? 0 : 4),"Selected");
             else if(hot) dc.DrawEllipse(Tint,ChoiceRing,p,radius+2,radius+2);
@@ -250,7 +254,7 @@ sealed class Chart : Control
                 double r0=s.Kind=="Town" ? 14 : s.Kind=="Castle" ? 9 : 4.6;
                 dc.DrawEllipse(null,change=="Kingdom"?SmallKingdom:SmallHolder,p,r0,r0);
             }
-            Mark(dc,p,s.Kind,colours.GetValueOrDefault(s.FactionId ?? -1,Pigment(0xff98785d)));
+            Mark(dc,p,s.Kind,colours.GetValueOrDefault(s.FactionId ?? -1,Neutral));
             if(dense && s.Kind=="Village" && change=="Holder" && !chosen && !hot)
                 dc.DrawEllipse(Wine,null,p-new Vector(0,4.5),1.25,1.25);
             double r=chosen ? radius+6 : change!=null ? radius+2 : s.Kind=="Town" ? 13 : s.Kind=="Castle" ? 8 : 4;

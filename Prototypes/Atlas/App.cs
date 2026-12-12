@@ -11,6 +11,7 @@ public sealed partial class App : Application
 {
     static Preview data = null!;
     static Relief map = null!;
+    static Task<(Preview History, Relief Map, double ReadMs, double TerrainMs)> loading = null!;
     static string? output;
     internal static readonly System.Diagnostics.Stopwatch Started = new();
     internal static readonly List<string> Stats = [];
@@ -25,11 +26,14 @@ public sealed partial class App : Application
         output = Option("--verify");
         try {
             string? db = Option("--history");
-            data = Preview.Load(db,Option("--campaign"),Option("--tip") is string tip ? long.Parse(tip) : null);
-            var sw=Stopwatch.StartNew();
-            using var relief = new Relief(Option("--terrain"),data.Real.Sheets.FirstOrDefault(s=>s.Locations.Any(Relief.Located)));
-            map = relief;
-            Stats.Add($"Terrain {sw.Elapsed.TotalMilliseconds:F1} ms");
+            loading = Task.Run(() => {
+                var sw=Stopwatch.StartNew();
+                var history=Preview.Load(db,Option("--campaign"),Option("--tip") is string tip ? long.Parse(tip) : null);
+                double read=sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                var relief = new Relief(Option("--terrain"),history.Real.Sheets.FirstOrDefault(s=>s.Locations.Any(Relief.Located)));
+                return (history,relief,read,sw.Elapsed.TotalMilliseconds);
+            });
             var app = AppBuilder.Configure<App>().UseWin32().UseSkia().UseHarfBuzz();
             if (output != null) {
                 app.SetupWithoutStarting();
@@ -45,6 +49,8 @@ public sealed partial class App : Application
                 File.WriteAllText(Path.Combine(output,"error.txt"),error.ToString());
             } else ShowError(error.Message);
             return 1;
+        } finally {
+            if (loading?.IsCompletedSuccessfully == true) loading.Result.Map.Dispose();
         }
     }
 
@@ -54,6 +60,11 @@ public sealed partial class App : Application
 
     static void Prepare()
     {
+        var prepared=loading.GetAwaiter().GetResult();
+        data=prepared.History;
+        map=prepared.Map;
+        Stats.Add($"History {prepared.ReadMs:F1} ms, overlapped with Avalonia initialization");
+        Stats.Add($"Terrain {prepared.TerrainMs:F1} ms");
         var first=data.Real.Sheets.LastOrDefault() ?? data.Demo.Sheets.FirstOrDefault();
         if(first==null) return;
         var sw=Stopwatch.StartNew();
