@@ -1,5 +1,6 @@
-"""Synthetic prefix and Native record tests. Run after dotnet build."""
-import json, subprocess, tempfile
+"""Synthetic parser and local history tests. Run after dotnet build."""
+import hashlib, json, os, sqlite3, subprocess, tempfile, uuid
+from contextlib import closing
 from pathlib import Path
 from struct import pack
 
@@ -55,11 +56,11 @@ with tempfile.TemporaryDirectory() as folder:
 
     notes = (string('') + bytes(9)) * 16
     def quest(key, status):
-        journal = {0: 'Yesterday', 2: 'Visit the café', 7: 'Optional note'} if key == 'qst_open' else {}
+        journal = {0: 'Yesterday', 2: 'Visit the café', 7: 'Optional note'} if key == 'qst_open' and status == 0x105 else {}
         entries = b''.join(string(journal.get(i, '')) + bytes(9) for i in range(16))
         return (pack('<4i', status, -1, 0, 0) + string(key) + string('Template {s9}')
                 + string('') + entries + bytes(4))
-    def troop(flags, level):
+    def troop(flags, level, gold=3456, xp=900, hp=27.5):
         if not flags & 16:
             return bytes(4 + 68) + notes + pack('<Q5i', flags, 0, 0, 0, 0, level) + bytes(4)
         slots = pack('<i', 9) + bytes(7 * 8) + pack('<2q', 76, 12)
@@ -67,24 +68,29 @@ with tempfile.TemporaryDirectory() as folder:
         skills[0] = 0x34    # Leadership 3, trade 4.
         skills[18] = 0x52   # Ironflesh 2, next skill 5.
         stats = pack('<4i', 11, 8, 6, 10) + bytes(7 * 4) + skills
-        hero_data = pack('<Q5iIifi', flags, 0, 0, 0, 0, level, 3456, 900, 27.5, 0)
+        hero_data = pack('<Q5iIifi', flags, 0, 0, 0, 0, level, gold, xp, hp, 0)
         return slots + stats + notes + hero_data + bytes(106 * 8 + 32 + 1 + 4)
 
     # Nine elapsed days cross the March/April boundary in the Native calendar.
-    prefix = (header + string('Slot') + string('René') + pack('<ifQ', 7, 233.75, 23375000)
-              + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
-    before_parties = (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', len(quests))
-                      + b''.join(quest(key, status) for key, status, _ in quests) + bytes(5*4))
+    def before_parties(level=7, ticks=23375000, changes=None):
+        flags = changes or {}
+        prefix = (header + string('Slot') + string('René') + pack('<ifQ', level, ticks / 100000, ticks)
+                  + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
+        return (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', len(quests))
+                + b''.join(quest(k, flags.get(k, status)) for k, status, _ in quests) + bytes(5*4))
     # Include wounded members, a prisoner of the same type, a mounted mercenary,
     # a mounted companion, a regular at the wage floor and an unpaid claimant.
     stacks = [(0, 1, 0, 0), (1, 4, 2, 0), (1, 2, 0, 1), (2, 2, 0, 0),
               (4, 1, 0, 0), (3, 3, 0, 0), (6, 1, 0, 0)]
-    party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
-             + bytes(68) + pack('<i', len(stacks)) + b''.join(pack('<4i', *s) for s in stacks)
-             + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
     troops = [(16, 7), (0, 7), (1024, 8), (0, 2), (1040, 7), (16, 12), (16, 20)]
-    full = (before_parties + party + bytes(4*136) + pack('<3i', 0, 0, len(troops))
-            + b''.join(troop(*t) for t in troops) + bytes(42*4 + 4 + 32))
+    def fixture(ticks=23375000, level=7, roster=stacks, changes=None, **stats):
+        party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
+                 + bytes(68) + pack('<i', len(roster)) + b''.join(pack('<4i', *s) for s in roster)
+                 + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
+        details = sum(136 for s in roster if not troops[s[0]][0] & 16)
+        return (before_parties(level, ticks, changes) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
+                + troop(16, level, **stats) + b''.join(troop(*t) for t in troops[1:]) + bytes(42*4 + 4 + 32))
+    full = fixture()
     args = ('--native', module)
     parsed = json.loads(check(full, 0, *args))
     native = parsed['native']
@@ -111,6 +117,85 @@ with tempfile.TemporaryDirectory() as folder:
     assert states[3]['failed'] and not states[3]['succeeded']
     assert states[5]['failed'] and states[5]['succeeded']
     assert states[6]['succeeded'] and not states[6]['finished']
-    for bad in (full[:-1], full + b'x', before_parties + pack('<i', -1)):
+    for bad in (full[:-1], full + b'x', before_parties() + pack('<i', -1)):
         assert not check(bad, 1, *args)
-print('11 synthetic cases passed')
+
+    # Each invocation starts a fresh process. Only the synthetic slot gets overwritten.
+    profile = 'test-' + uuid.uuid4().hex
+    local = Path(os.environ['LOCALAPPDATA']) if os.name == 'nt' else Path(
+        os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share'))
+    database = local / 'Warband Chronicle' / f'history-{profile}.db'
+    assert not database.exists()
+    def cli(*cmd, code=0):
+        p = subprocess.run(['dotnet', 'bin/Debug/net10.0/Chronicle.dll', '--db', profile, *map(str, cmd)],
+                           capture_output=True)
+        assert p.returncode == code, (cmd, p.stderr)
+        if code:
+            assert not p.stdout
+            return p.stderr
+        return json.loads(p.stdout)
+
+    def ingest(blob, *branch, group='Test', code=0):
+        path.write_bytes(blob)
+        result = cli('import', path, *args, '--campaign', group, *branch, code=code)
+        assert path.read_bytes() == blob
+        if not code:
+            assert result['sha256'] == hashlib.sha256(blob).hexdigest().upper()
+        return result
+
+    try:
+        first = ingest(full)
+        a = first['snapshotId']
+        assert first['imported'] and not ingest(full)['imported']
+        assert b'parent' in ingest(full, '--after', a, group='Invalid', code=1).lower()
+        assert len(cli('campaigns')) == 1  # Creating the invalid campaign rolled back.
+        later = fixture(23575000, 8, [stacks[0], (1, 3, 1, 0), (1, 2, 0, 0), *stacks[4:]],
+                        {'qst_open': 0x1600, 'qst_pending': 0xa00, 'qst_clear': 0x100,
+                         'qst_neutral': 0xe00}, gold=3556, xp=1200, hp=39)
+        assert b'--after' in ingest(later, code=1)
+        b = ingest(later, '--after', a)['snapshotId']
+        assert ingest(later, '--root')['snapshotId'] == b
+        summary = cli('summary', 'Test')
+        info = summary['latest']['info']
+        assert (info['player'], info['level'], info['morale'], info['partyLimit']) == ('René', 8, 0.625, 58)
+        assert info['parentId'] == a and info['importedUtc'].endswith('Z')
+        history = cli('history', 'Test')
+        assert history['initial']['questStates'][0]['objective'] == 'Visit the café'
+        delta = cli('compare', a, b)
+        assert history['changes'] == [delta] and delta['time']['deltaTicks'] == 200000
+        observed = delta['observed']
+        assert [observed[k]['delta'] for k in ('gold', 'experience', 'level', 'health',
+                'memberCount', 'prisonerCount')] == [100, 300, 1, 11.5, -1, -2]
+        assert delta['calculated']['weeklyWages']['delta'] == -11
+        assert {(s['troopId'], s['isPrisoner'], s['count']['delta'], s['wounded']['delta'])
+                for s in observed['stacks']} == {(1, False, 1, -1), (1, True, -2, 0), (2, False, -2, 0)}
+        assert {q['id']: q.get('transition') for q in observed['quests']} == {
+            'qst_open': 'completedSuccessfully', 'qst_pending': 'failed',
+            'qst_clear': 'activated', 'qst_neutral': None}
+        reverse = cli('compare', b, a)
+        assert reverse['relation'] == 'reverse' and reverse['observed']['gold']['delta'] == -100
+        assert all('transition' not in q for q in reverse['observed']['quests'])
+
+        # A fork at a paused clock and an older root must never splice into the first path.
+        fork = ingest(fixture(changes={'qst_open': 0}), '--after', a)['snapshotId']
+        older = fixture(ticks=23000000)
+        assert b'predates' in ingest(older, '--after', a, code=1)
+        root = ingest(older, '--root')['snapshotId']
+        assert [s['id'] for s in cli('snapshots', 'Test')] == [root, a, fork, b]
+        assert b'--tip' in cli('history', 'Test', code=1)
+        assert cli('history', 'Test', '--tip', b) == history
+        reset = cli('history', 'Test', '--tip', fork)['changes'][0]['observed']['quests'][0]
+        assert reset['after']['state'] == 'unmarked' and 'transition' not in reset
+        assert cli('compare', b, fork)['relation'] == 'separateBranches'
+        other = ingest(full, group='Other')['snapshotId']
+        assert other != a and b'same campaign' in cli('compare', a, other, code=1)
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (1,)
+            assert not db.execute('PRAGMA foreign_key_check').fetchall()
+            assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+            db.execute('PRAGMA user_version = 99')
+        assert b'version' in cli('campaigns', code=1)
+    finally:
+        for suffix in ('', '-journal', '-wal', '-shm'):
+            Path(str(database) + suffix).unlink(missing_ok=True)
+print('11 parser cases and synthetic history, branching, integrity and migration checks passed')

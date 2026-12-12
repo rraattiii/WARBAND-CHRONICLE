@@ -7,6 +7,9 @@ const string usage = """
     Chronicle [--db PROFILE] import <slot.sav> --native <Modules/Native> --campaign LABEL [--after ID | --root]
     Chronicle [--db PROFILE] campaigns
     Chronicle [--db PROFILE] snapshots LABEL
+    Chronicle [--db PROFILE] summary LABEL [--tip ID]
+    Chronicle [--db PROFILE] history LABEL [--tip ID]
+    Chronicle [--db PROFILE] compare FROM_ID TO_ID
     """;
 
 try {
@@ -15,7 +18,7 @@ try {
         return 0;
     }
     object result;
-    if (args is [_, "--native", _] || args is [not "campaigns" and not "import" and not "snapshots"]) {
+    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "snapshots" or "summary" or "history" or "compare")]) {
         result = SaveParser.Read(args[0], args.ElementAtOrDefault(2));
     } else {
         string? profile = null;
@@ -24,6 +27,7 @@ try {
             args = args[2..];
         }
         using var store = new HistoryStore(profile);
+        var history = new CampaignHistory(store);
         switch (args) {
             case ["import", var path, "--native", var native, "--campaign", var label, .. var branch]:
                 long? parent = branch switch {
@@ -39,6 +43,17 @@ try {
                 break;
             case ["snapshots", var campaign]:
                 result = store.Snapshots(campaign);
+                break;
+            case ["summary" or "history", var group, .. var selection]:
+                long? tip = selection switch {
+                    [] => null,
+                    ["--tip", var id] => SnapshotId(id),
+                    _ => throw new ArgumentException(usage)
+                };
+                result = args[0] == "summary" ? history.Summary(group, tip) : history.History(group, tip);
+                break;
+            case ["compare", var from, var to]:
+                result = history.Compare(SnapshotId(from), SnapshotId(to));
                 break;
             default:
                 Console.Error.WriteLine(usage);

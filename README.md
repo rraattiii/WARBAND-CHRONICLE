@@ -1,24 +1,17 @@
 # Product 002 · Warband Chronicle
 Local campaign history for Mount & Blade Warband Native 1.174. Chronicle reads saves without changing them. Free with optional [Patreon support](https://www.patreon.com/cw/Strelok933). Proposed MIT license pending owner selection. No game assets included.
 
-## Local Codex assignment 001
-If starting fresh, clone the included Git bundle with git clone Chronicle.bundle WarbandChronicle and enter that directory. For an existing project, import only the source files and preserve existing history. Use the owner's authenticated GitHub remote. If none exists, confirm destination and visibility with the owner. Commit and push each meaningful change. Never commit saves, dumps, or personal paths.
-
-1. With .NET 10 SDK run dotnet build and optionally python smoke.py (Python 3, synthetic fixtures only).
-2. Resolve Windows Documents via [Environment]::GetFolderPath('MyDocuments'). Locate Mount&Blade Warband Savegames under it, then Native. Select a completed single-player slot with the game closed. Run dotnet run --no-build -- "FULL_PATH_TO_SLOT.sav" locally. Compare Get-FileHash before and after. Keep output private.
-3. Compare name and level with the game. Record only pass/fail, version, signature and offsets. Compare two slots of the same campaign before and after a known time advance. Check raw date and calendar against the UI before deriving elapsed days. Inspect whether the log contains useful recent events. If parsing fails, identify the first divergent field locally. Do not guess offsets from text searches.
-4. Compare exact denars and party counts before and after one recruitment. Keep actual saves out of tests and Git. No OCR, memory access, writing saves, network calls or analytics.
-
 ## Build and inspect a Native save
 
 Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.
 
-The one-argument command reads the prefix through the log. For the campaign fields, pass the installed `Modules\Native` directory as well. The following PowerShell example uses the default Steam location. Adjust the game path and slot as needed.
+The one-argument command reads the prefix through the log. For the campaign fields, pass the installed `Modules\Native` directory as well. The following PowerShell example uses the default Steam location. Adjust the game path and slot as needed. Select a finished save and close the game before checking integrity.
 
 ```powershell
 $slot = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Mount&Blade Warband Savegames\Native\sg00.sav'
 $native = Join-Path ${env:ProgramFiles(x86)} 'Steam\steamapps\common\MountBlade Warband\Modules\Native'
 $before = (Get-FileHash -LiteralPath $slot -Algorithm SHA256).Hash
+dotnet run --no-build -- $slot
 dotnet run --no-build -- $slot --native $native
 $after = (Get-FileHash -LiteralPath $slot -Algorithm SHA256).Hash
 $before -eq $after
@@ -38,7 +31,10 @@ dotnet $cli snapshots Journey
 
 # Run after saving later progress in the same slot.
 $next = dotnet $cli import $slot --native $native --campaign Journey --after $first.snapshotId | ConvertFrom-Json
-dotnet $cli snapshots Journey
+dotnet $cli summary Journey
+dotnet $cli compare $first.snapshotId $next.snapshotId
+dotnet $cli history Journey
+dotnet $cli history Journey --tip $next.snapshotId
 ```
 
 The inspected layout provides no verified persistent campaign ID. The header contains editable names and a module number. The game clock and random seed describe game state. Use a distinct, case-sensitive label for each campaign, even if character names match.
@@ -46,10 +42,18 @@ The inspected layout provides no verified persistent campaign ID. The header con
 - The first import creates a campaign. A matching SHA-256 in that campaign returns the existing `snapshotId` and `imported: false` without changing its parent or timestamp.
 - For each distinct later save, pass `--after ID` to select its actual parent. Any snapshot in the campaign can be a parent, so returning to an earlier snapshot creates a fork. Equal game clocks are allowed with explicit ancestry.
 - A child cannot predate its parent. For an older save with no known parent, use `--root` to start an independent timeline under the same label. Existing snapshots stay in place. The snapshot list orders all branches by game time and then ID.
+- `summary` and `history` follow parent links to a single branch tip. When there are multiple tips, both commands require `--tip ID`. Any snapshot can serve as the endpoint. The summary includes the roster and quests with flags, progress or journal notes. History includes the initial state and each change along that path.
+- `compare` accepts any two snapshot IDs in one campaign. Its `relation` identifies forward, reverse, identical or separate-branch comparisons. Only a forward comparison labels quest activation, success or failure. Raw progression words and available objectives remain visible on changed quests.
+
+Numeric changes include both endpoints and the signed delta. `observed` covers saved fields, roster totals, changed stacks and quest states. `calculated` covers maximum health, party capacity and weekly wages. Members and prisoners are counted separately per troop type, including wounded counts. Elapsed time uses 100,000 game ticks per hour. The CLI reports net changes without inferring payments, rewards or intervening events.
+
+## Storage and privacy
 
 The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
 
-SQLite schema version 1 uses `PRAGMA user_version`. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign. A flat JSON file would require additional locking, recovery and duplicate handling. Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The save bytes, path and game log are excluded. Imports are manual.
+SQLite schema version 1 uses `PRAGMA user_version`. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign. A flat JSON file would require additional locking and recovery. An append-only JSON Lines file would need a scan or separate index for duplicate and parent checks.
+
+Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The save bytes, path and game log are excluded. Imports are manual. Keep saves, databases, personal paths and private exports out of Git. The synthetic tests use a disposable database profile and temporary fixtures.
 
 ## Native field interpretation
 

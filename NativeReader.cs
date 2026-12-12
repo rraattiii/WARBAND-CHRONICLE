@@ -7,7 +7,7 @@ sealed class NativeReader(SaveReader reader, string directory)
     private const int Hero = 0x10;
     private const int Mounted = 0x400;
     private const int Prisoner = 0x01;
-    private const ulong TicksPerHour = 100_000;
+    internal const ulong TicksPerHour = 100_000;
 
     private enum WageGroup { Regular, Mercenary, Companion, Unpaid }
     private record Troop(string Id, string Name, bool IsHero, WageGroup Group);
