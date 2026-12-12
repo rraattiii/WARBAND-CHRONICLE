@@ -21,9 +21,10 @@ Import a save after each session to build a journal of your travels through Calr
 - **Treasury** — See how your wealth changes and how long you can pay your company.
 - **Nobility** — Find out which lords like or dislike you and how their opinions change.
 - **Diplomacy** — Follow wars, truces and peace between kingdoms.
+- **Settlements** — Look up towns, castles and villages, see who holds them and follow your own fiefs.
 - **Quests** — Check current objectives and revisit completed quests.
 
-You’ll find **Nobility** and **Diplomacy** under **Realm**, alongside the kingdom register.
+Open **Realm** for **Kingdoms**, **Diplomacy**, **Nobility** and **Settlements**.
 
 ## How to use
 

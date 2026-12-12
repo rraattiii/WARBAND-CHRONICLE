@@ -35,7 +35,8 @@ The desktop and CLI share the same local database, parser and history rules. The
 - **Army** shows the selected party, wages and prisoners. Health is displayed in hit points.
 - **Treasury** compares balances and weekly wages, plots one point per save and lists dated changes under **History**. Only the selected save and its ancestors count. The first balance is the baseline. Positive and negative totals sum signed differences between saves. They cannot identify transactions. Estimated weeks cover current wages alone and are unavailable at zero wages.
 - **Realm → Kingdoms** lists rulers, active noble counts and current wars. Choose a kingdom for its marshal, enemies, truces, player ties and latest observed change. Open the linked register to see all associated nobles, including inactive claimants.
-- **Realm → Diplomacy** lists conflicts and truces separately. Select a letter in **Matrix** to compare the two directions. **History** groups changes by save interval and can be filtered by kingdom. Chronicle includes the first political change and a count of any others.
+- **Realm → Diplomacy** lists conflicts and truces separately. Select a letter in **Matrix** to compare the two directions. **History** groups changes by save interval and can be filtered by kingdom. Major changes in control or ownership can take precedence over other political news in the Chronicle.
+- **Realm → Settlements** shows the selected save. Search by displayed place name, choose a group and kingdom, then use the order menu to sort. Choose the same order again to reverse it. **New owners** compares holders with the preceding save. **Changed hands** also includes a change of kingdom. **My Fiefs** follows your holdings on this timeline. Open a place for the linked kingdom, owner, village affiliation, troop roll and history. Kingdom and noble details also list their holdings. Launch the desktop with `--settlements` after the optional profile to open this section directly.
 - **Realm → Nobility** lists Native lords, claimants and companions serving as kingdom heroes. Search matches any part of a displayed name, ignoring case and surrounding spaces. Only searches starting with `trp_` match internal ID prefixes. Searching for `King` finds names containing that text. **Rulers** uses the current faction leaders regardless of title. Select a column to sort, combine a group with a saved faction, or open a row for its history. **Changed** compares with the preceding save. **Overview** counts the selected roster and shows the largest changes along its ancestry.
 - **Quests** lists active and recorded outcomes. A previous objective is identified when recovered from an earlier save on this timeline.
 - **Import Save** opens the import dialog. Choose a save and check the suggested Native folder. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
@@ -51,6 +52,8 @@ The override applies to all local desktop profiles. Keep it, screenshots and pri
 ## Build and inspect a Native save
 
 Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.
+
+Run `dotnet run --file tests/JournalText.cs -c Release` for journal wording, settlement comparisons, search, filters and sorting.
 
 Run `dotnet run --file tests/NobilitySearch.cs -c Release` from the repository root to test the desktop register filter with synthetic names and IDs. This uses the .NET 10 SDK and requires no game files, database or open window.
 
@@ -83,6 +86,8 @@ $next = dotnet $cli import $slot --native $native --campaign Journey --after $fi
 dotnet $cli summary Journey
 dotnet $cli summary Journey --tip $first.snapshotId
 dotnet $cli realm Journey --tip $next.snapshotId
+dotnet $cli settlements Journey --tip $next.snapshotId
+dotnet $cli settlements Journey --tip $next.snapshotId --place p_town_1
 $register = dotnet $cli nobility Journey --tip $first.snapshotId | ConvertFrom-Json
 if ($register.rows.Count -gt 0) {
     dotnet $cli nobility Journey --tip $first.snapshotId --troop $register.rows[0].noble.troopId
@@ -98,6 +103,7 @@ The inspected layout provides no verified persistent campaign ID. The header con
 - For each distinct later save, pass `--after ID` to select its actual parent. Any snapshot in the campaign can be a parent, so returning to an earlier snapshot creates a fork. Equal game clocks are allowed with explicit ancestry.
 - A child cannot predate its parent. For an older save with no known parent, use `--root` to start an independent timeline under the same label. Existing snapshots stay in place. The snapshot list orders all branches by game time and then ID.
 - `summary` and `history` follow parent links to a single branch tip. When there are multiple tips, both commands require `--tip ID`. Any snapshot can serve as the endpoint. The summary includes the roster and quests with flags, progress or journal notes. History includes the initial state and each change along that path.
+- `settlements` returns the selected register and changes of holder or kingdom since the actual parent. An older save without a register has `recorded: false`. Add `--place CODE` using a returned code for the chronological observations of that settlement. Gaps have no `place` value. Only the selected save includes the full roster.
 - `realm` uses the same timeline selection. It returns the selected snapshot's `current` records and the political `history` through that save. The `listed` flag selects directory kingdoms. Filter `pairs` by `active` for the matrix. Each unordered pair appears once. Forward means A to B and reverse means B to A. If a legacy entry lacks records, `current` is absent.
 - `compare` accepts any two snapshot IDs in one campaign. Its `relation` identifies forward, reverse, identical or separate-branch comparisons. Only a forward comparison labels quest activation, success or failure. Raw progression words and available objectives remain visible on changed quests.
 
@@ -107,7 +113,7 @@ Numeric changes include both endpoints and the signed delta. `observed` covers s
 
 The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
 
-SQLite tracks the schema in `PRAGMA user_version`. Opening an older profile upgrades it to version 4 in one transaction. Version 2 added nullable `character_json`. Version 3 added a register readiness marker and a `nobles` table keyed by snapshot and troop number. Version 4 adds `kingdoms` and `diplomacy` keyed by snapshot and faction numbers. It reuses the noble register for membership and saves the player's affiliation and compact political changes alongside each entry. Old entries keep their original data and ancestry. Missing data stays unknown. Earlier releases cannot open a version 4 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
+SQLite tracks the schema in `PRAGMA user_version`. Opening an older profile upgrades it to version 5 in one transaction. Version 2 added nullable `character_json`. Version 3 added a register readiness marker and a `nobles` table keyed by snapshot and troop number. Version 4 adds `kingdoms` and `diplomacy` keyed by snapshot and faction numbers. It reuses the noble register for membership and saves the player's affiliation and compact political changes alongside each entry. Version 5 adds a settlement register keyed by snapshot and Native party code, a compact transfer list and compressed troop rolls shared by SHA-256. Each save keeps its own figures. Restoring an exact match also refreshes comparisons with its parent and direct children. Old entries keep their original data and ancestry. Missing data stays unknown. Earlier releases cannot open a version 5 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
 
 For older entries choose **Import Save** and **Restore missing details from the original save** in the existing campaign. The CLI equivalent is shown below. Both require the original bytes and refuse an unmatched hash. A normal duplicate import can also fill missing details. Neither path replaces known values, changes the timestamp or moves a snapshot. Without an original, missing details stay unknown. `summary` includes the available character record, XP progress and treasury. `history` and `compare` report character changes in `observed.character`.
 
@@ -130,6 +136,23 @@ Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON
 - `morale` is the main party's saved floating-point value. The thresholds for the game's text labels remain unverified.
 
 Native mode checks the WRDR signature, version 1174, module number 0, nine table sizes, player and main-party identifiers, record bounds and exact end of file. It reads the player hero's unsigned gold field and walks variable-length party records. The date follows Native's `game_get_date_text` from March 23, 1257 with a leap year every four years. The raw calendar counters remain available for comparison.
+
+### Settlements
+
+The [WarBend party layout](https://github.com/int19h/warbend/blob/master/warbend/game/mount_and_blade/__init__.py) separates the internal string identifier, runtime number, saved name, current faction and troop stacks. Chronicle checks the numbered Native town, castle or village identifier against party slot 0. It resolves village links by runtime number. Starting factions in `parties.txt` never supply control.
+
+[Native constants](https://github.com/CaueVaranda/Warband-Module-System/blob/main/module_constants.py) and [scripts](https://github.com/CaueVaranda/Warband-Module-System/blob/main/module_scripts.py) identify the following fields. Missing slots and unresolved references remain unknown.
+
+| Source | Interpretation |
+| --- | --- |
+| Party faction and slot 7 | Controlling kingdom and personal holder. Troop 0 is the player. −1 is unassigned, −2 reserved and −3 declined. Positive holders must resolve in the saved noble register. |
+| Slots 26, 50 | Local player relation and prosperity. The five prosperity bands start at 0, 20, 40, 60 and 80. |
+| Slots 35, 54, 120 | Village condition, besieging party for a walled centre, and the village’s bound town or castle. |
+| Slots 47, 48, 137 | Accumulated rents, town tariffs and the item produced by a player enterprise. These counters cannot establish a payout or profit. |
+| Slots 130–135 | Completed improvements. Villages use 130–134 and walled centres use 134–135. Native names the building in slot 131 Mill. |
+| Party stacks | Prisoners are separate. Wounded troops are part of each stack. Village defenders may be local farmers. Visiting parties are excluded. |
+
+Comparisons require adjacent observations on the chosen timeline. A change in control alone cannot establish a siege, conquest or precise date. Only changes of control or holder enter the Chronicle. Other changes stay in the settlement history.
 
 ### Kingdoms and diplomacy
 
