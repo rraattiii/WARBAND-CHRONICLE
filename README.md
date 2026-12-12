@@ -1,5 +1,5 @@
 # Product 002 · Warband Chronicle
-Local, read-only campaign companion feasibility study. Free with optional [Patreon support](https://www.patreon.com/cw/Strelok933). Proposed MIT license pending owner selection. No game assets included.
+Local campaign history for Mount & Blade Warband Native 1.174. Chronicle reads saves without changing them. Free with optional [Patreon support](https://www.patreon.com/cw/Strelok933). Proposed MIT license pending owner selection. No game assets included.
 
 ## Local Codex assignment 001
 If starting fresh, clone the included Git bundle with git clone Chronicle.bundle WarbandChronicle and enter that directory. For an existing project, import only the source files and preserve existing history. Use the owner's authenticated GitHub remote. If none exists, confirm destination and visibility with the owner. Commit and push each meaningful change. Never commit saves, dumps, or personal paths.
@@ -9,7 +9,9 @@ If starting fresh, clone the included Git bundle with git clone Chronicle.bundle
 3. Compare name and level with the game. Record only pass/fail, version, signature and offsets. Compare two slots of the same campaign before and after a known time advance. Check raw date and calendar against the UI before deriving elapsed days. Inspect whether the log contains useful recent events. If parsing fails, identify the first divergent field locally. Do not guess offsets from text searches.
 4. Compare exact denars and party counts before and after one recruitment. Keep actual saves out of tests and Git. No OCR, memory access, writing saves, network calls or analytics.
 
-## Native 1.174 campaign check
+## Build and inspect a Native save
+
+Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.
 
 The one-argument command reads the prefix through the log. For the campaign fields, pass the installed `Modules\Native` directory as well. The following PowerShell example uses the default Steam location. Adjust the game path and slot as needed.
 
@@ -23,6 +25,33 @@ $before -eq $after
 ```
 
 The local JSON contains private campaign data. The `native` object reports campaign date and time, player gold, experience, troop level, health, party limit, morale, main-party stacks, member and prisoner totals, and quest records. Members include the player. Stack names come from the module definitions except for the player.
+
+## Local campaign history
+
+Use the PowerShell variables above. Choose a campaign label yourself. This example imports a save, then imports the same slot again after you overwrite it in the game. Keep the first snapshot ID for the second command.
+
+```powershell
+$cli = '.\bin\Debug\net10.0\Chronicle.dll'
+$first = dotnet $cli import $slot --native $native --campaign Journey | ConvertFrom-Json
+dotnet $cli campaigns
+dotnet $cli snapshots Journey
+
+# Run after saving later progress in the same slot.
+$next = dotnet $cli import $slot --native $native --campaign Journey --after $first.snapshotId | ConvertFrom-Json
+dotnet $cli snapshots Journey
+```
+
+The inspected layout provides no verified persistent campaign ID. The header contains editable names and a module number. The game clock and random seed describe game state. Use a distinct, case-sensitive label for each campaign, even if character names match.
+
+- The first import creates a campaign. A matching SHA-256 in that campaign returns the existing `snapshotId` and `imported: false` without changing its parent or timestamp.
+- For each distinct later save, pass `--after ID` to select its actual parent. Any snapshot in the campaign can be a parent, so returning to an earlier snapshot creates a fork. Equal game clocks are allowed with explicit ancestry.
+- A child cannot predate its parent. For an older save with no known parent, use `--root` to start an independent timeline under the same label. Existing snapshots stay in place. The snapshot list orders all branches by game time and then ID.
+
+The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
+
+SQLite schema version 1 uses `PRAGMA user_version`. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign. A flat JSON file would require additional locking, recovery and duplicate handling. Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The save bytes, path and game log are excluded. Imports are manual.
+
+## Native field interpretation
 
 - `campaignTime` uses the game clock modulo one day and displays whole minutes. The raw hour counter can exceed 23.
 - `health` is the hero's saved hit points. `maxHealth` uses the [Native health formula](https://steamsolo.com/guide/warband-native-1-174-character-creation-attributes-skills-and-progression-mount-blade-warband/) of 35 plus Strength plus twice Ironflesh. `healthPercent` uses both values. The stack's `rawWounded` count is separate.
@@ -41,7 +70,7 @@ Chronicle reports a successful or failed completion only when the finished bit a
 `notes` preserves nonempty journal text and its original indices. Native's `start_quest` writes the resolved `objective` to note 2. The game can clear these notes on completion or cancellation. Compare the earlier save for the original objective. The player troop's `experience` and gold fields show net changes between snapshots. Assigning a reward to a particular quest requires separate evidence.
 
 ## Research and limitations
-[WarBender](https://github.com/int19h/WarBender) is an editor. [WarBend](https://github.com/int19h/warbend) is a Python 2.7 read/write library with module-system dependencies. Use as references only. See its [record layout](https://github.com/int19h/warbend/blob/master/warbend/game/mount_and_blade/__init__.py) and [binary serialization](https://github.com/int19h/warbend/blob/master/warbend/serialization/binary.py). This independent C# probe uses BCL only. Retain Avalonia as a candidate for desktop portability. No UI framework is needed for feasibility.
+[WarBender](https://github.com/int19h/WarBender) is an editor. [WarBend](https://github.com/int19h/warbend) is a Python 2.7 read/write library with module-system dependencies. Use as references only. See its [record layout](https://github.com/int19h/warbend/blob/master/warbend/game/mount_and_blade/__init__.py) and [binary serialization](https://github.com/int19h/warbend/blob/master/warbend/serialization/binary.py). The independent C# parser uses only the .NET base class library.
 
 The prefix reader accepts candidate versions 1137–1199 and checks WRDR. It decodes little-endian numbers and strict UTF-8 strings. Only the extended mode checks the layout beyond the log. Structural checks can miss corruption within skipped fields. A matching module number alone cannot identify Native.
 
@@ -49,4 +78,4 @@ Successive Native 1.174 saves passed structural and before/after SHA-256 checks.
 
 Full health matched the game. One earlier partial-health observation differed from the percentage calculated from the saved hit points. Recheck it with a paused, same-instant observation and save before changing the formula.
 
-Verify Native troop IDs, lord relation slots and settlement ownership slots against controlled observations. Defer mods. Store snapshots only after reliable campaign grouping. Balance deltas measure net change. A changed owner between saves does not establish the siege time or intermediate owners. Handle restored older saves as separate branches.
+Balance deltas measure net change. Automatic campaign identification and mods remain outside the supported scope.

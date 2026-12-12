@@ -1,6 +1,14 @@
 bin/
 obj/
-*.sav
+*.sav*
+*.db*
+*.sqlite*
 *.json
+*.jsonl
+*.csv
+*.log
+exports/
+private/
+Assignment-*.txt
 *.bundle
 *.zip
