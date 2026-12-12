@@ -19,5 +19,5 @@ The Metropolitan Museum of Art, 2003.493, Manuscript Leaf, from a Book of Hours,
 https://images.metmuseum.org/CRDImages/md/original/LC_2003_493s01.jpg
 Only the decorated left margin appears in the design.
 
-## crest.svg
-Original project crest from the approved 006.2 design.
+## crest.svg and crest.ico
+Original project crest from the approved 006.2 design. The Windows application and notification area use a multi-size icon rendered from that crest.

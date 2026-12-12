@@ -37,6 +37,7 @@ $runtimePath = Get-RestoredPackagePath 'Microsoft.NETCore.App.Runtime.win-x64'
 $angle = Get-RestoredPackagePath 'Avalonia.Angle.Windows.Natives'
 # Explicit allowlist keeps symbols, stale build products and local files out of the ZIP.
 $files = [ordered]@{
+    'Player Guide.md' = Join-Path $PSScriptRoot '..\docs\player-guide.md'
     'WarbandChronicle.exe' = Join-Path $publish 'WarbandChronicle.exe'
     'Assets/SOURCES.md' = Join-Path $publish 'Assets\SOURCES.md'
     'Assets/OFL.txt' = Join-Path $publish 'Assets\OFL.txt'
@@ -54,7 +55,8 @@ foreach ($lib in 'SkiaSharp','HarfBuzzSharp') {
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $directory = (New-Item -ItemType Directory -Force -Path $Destination).FullName
-$archive = Join-Path $directory 'WarbandChronicle-win-x64.zip'
+$version = ([xml](Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\Directory.Build.props'))).Project.PropertyGroup.Version
+$archive = Join-Path $directory "WarbandChronicle-$version-win-x64.zip"
 $temp = Join-Path $directory ([IO.Path]::GetRandomFileName())
 try {
     $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
