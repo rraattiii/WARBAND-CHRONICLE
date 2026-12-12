@@ -36,8 +36,11 @@ sealed class CampaignHistory(HistoryStore store)
 
     public object Summary(string label, long? tip)
     {
-        var path = Lineage(store.Snapshots(label), tip);
-        return new { campaign = label, snapshotCount = path.Count, latest = Describe(store.Get(path[^1])) };
+        var rows = store.Snapshots(label);
+        var path = Lineage(rows, tip);
+        var byId = rows.ToDictionary(s => s.Id);
+        var treasury = Treasury.From(path.Select(id => byId[id]));
+        return new { campaign = label, snapshotCount = path.Count, latest = Describe(store.Get(path[^1])), treasury };
     }
 
     public object History(string label, long? tip)

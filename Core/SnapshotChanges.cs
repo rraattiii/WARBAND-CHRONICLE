@@ -7,6 +7,7 @@ record StackChange(int TroopId, string Id, string Name, bool IsPrisoner,
 record QuestStatus(string State, int Progression, string? Objective);
 record QuestChange(int QuestId, string Id, string Title, string? Transition,
                    QuestStatus Before, QuestStatus After);
+record CharacterChange(string Name, QuantityChange Value, string? SkillId = null);
 
 static class SnapshotChanges
 {
@@ -33,6 +34,7 @@ static class SnapshotChanges
                 morale = FloatChange(a.Morale, b.Morale),
                 memberCount = Change(a.MemberCount, b.MemberCount),
                 prisonerCount = Change(a.PrisonerCount, b.PrisonerCount),
+                character = Character(previous, current),
                 stacks = Roster(previous.Stacks, current.Stacks),
                 quests = Quests(previous.QuestStates, current.QuestStates, relation == "forward")
             },
@@ -42,6 +44,33 @@ static class SnapshotChanges
                 weeklyWages = Change(a.WeeklyWages, b.WeeklyWages)
             }
         };
+    }
+
+    public static List<CharacterChange> Character(Snapshot previous, Snapshot current)
+    {
+        var changes = new List<CharacterChange>();
+        void Add(string name, long? before, long? after, string? id = null)
+        {
+            if (before is long a && after is long b && a != b)
+                changes.Add(new(name, Change(a, b), id));
+        }
+        Add("Level", previous.Info.Level, current.Info.Level);
+        Add("Experience", previous.Info.Experience, current.Info.Experience);
+        if (previous.Character is not { } a || current.Character is not { } b) return changes;
+        Add("Strength", a.Strength, b.Strength);
+        Add("Agility", a.Agility, b.Agility);
+        Add("Intelligence", a.Intelligence, b.Intelligence);
+        Add("Charisma", a.Charisma, b.Charisma);
+        Add("Renown", a.Renown, b.Renown);
+        Add("Honour", a.Honour, b.Honour);
+        Add("Right to rule", a.RightToRule, b.RightToRule);
+        if (a.Skills != null && b.Skills != null) {
+            var old = a.Skills.ToDictionary(s => s.Id);
+            foreach (var skill in b.Skills)
+                if (old.TryGetValue(skill.Id, out var prior))
+                    Add(skill.Name, prior.Level, skill.Level, skill.Id);
+        }
+        return changes;
     }
 
     public static IEnumerable<StackChange> Roster(TroopStack[] previous, TroopStack[] current)

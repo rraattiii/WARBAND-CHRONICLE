@@ -180,11 +180,16 @@ with tempfile.TemporaryDirectory() as folder:
         assert len(cli('campaigns')) == 1  # Creating the invalid campaign rolled back.
         later = fixture(23575000, 8, [stacks[0], (1, 3, 1, 0), (1, 2, 0, 0), *stacks[4:]],
                         {'qst_open': 0x1600, 'qst_pending': 0xa00, 'qst_clear': 0x100,
-                         'qst_neutral': 0xe00}, gold=3556, xp=1200, hp=39)
+                         'qst_neutral': 0xe00}, gold=3556, xp=1200, hp=39,
+                         strength=12, trade=5, renown=78, honour=-6)
         assert b'--after' in ingest(later, code=1)
         b = ingest(later, '--after', a)['snapshotId']
         assert ingest(later, '--root')['snapshotId'] == b
         summary = cli('summary', 'Test')
+        ledger = summary['treasury']
+        assert ledger['estimatedWeeks'] == 3556 / 24
+        assert [r.get('goldChange') for r in ledger['rows']] == [None, 100]
+        assert [r.get('wageChange') for r in ledger['rows']] == [None, -11]
         info = summary['latest']['info']
         assert (info['player'], info['level'], info['morale'], info['partyLimit']) == ('René', 8, 0.625, 58)
         assert info['parentId'] == a and info['importedUtc'].endswith('Z')
@@ -193,6 +198,8 @@ with tempfile.TemporaryDirectory() as folder:
         delta = cli('compare', a, b)
         assert history['changes'] == [delta] and delta['time']['deltaTicks'] == 200000
         observed = delta['observed']
+        assert {c.get('skillId', c['name']): c['value']['delta'] for c in observed['character']} == {
+            'Level': 1, 'Experience': 300, 'Strength': 1, 'skl_trade': 1, 'Renown': 2, 'Honour': -2}
         assert [observed[k]['delta'] for k in ('gold', 'experience', 'level', 'health',
                 'memberCount', 'prisonerCount')] == [100, 300, 1, 11.5, -1, -2]
         assert delta['calculated']['weeklyWages']['delta'] == -11
@@ -206,7 +213,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert all('transition' not in q for q in reverse['observed']['quests'])
 
         # A fork at a paused clock and an older root must never splice into the first path.
-        fork = ingest(fixture(changes={'qst_open': 0}), '--after', a)['snapshotId']
+        fork = ingest(fixture(changes={'qst_open': 0}, roster=[stacks[0]], gold=10), '--after', a)['snapshotId']
         older = fixture(ticks=23000000)
         assert b'predates' in ingest(older, '--after', a, code=1)
         root = ingest(older, '--root')['snapshotId']
@@ -216,6 +223,23 @@ with tempfile.TemporaryDirectory() as folder:
         reset = cli('history', 'Test', '--tip', fork)['changes'][0]['observed']['quests'][0]
         assert reset['after']['state'] == 'unmarked' and 'transition' not in reset
         assert cli('compare', b, fork)['relation'] == 'separateBranches'
+        end = ingest(fixture(ticks=23675000, gold=3333), '--after', b)['snapshotId']
+        def accounts(tip):
+            return cli('summary', 'Test', '--tip', tip)['treasury']
+        assert accounts(b) == ledger
+        assert accounts(a)['netChange'] == 0 and accounts(a)['highest'] == accounts(a)['lowest'] == 3456
+        branch = accounts(fork)
+        assert 'estimatedWeeks' not in branch and branch['lowest'] == 10 and branch['highest'] == 3456
+        assert branch['netChange'] == -3446 and branch['rows'][-1]['wageChange'] == -35
+        running = accounts(end)
+        assert [r['snapshotId'] for r in running['rows']] == [a, b, end]
+        assert [running[k] for k in ('highest','lowest','positiveChanges','negativeChanges','netChange')] == [
+            3556, 3333, 100, -223, -123]
+        with closing(sqlite3.connect(database)) as db:
+            db.execute('UPDATE snapshots SET character_json = NULL WHERE id = ?', (a,))
+            db.commit()
+        assert [c['name'] for c in cli('compare', a, b)['observed']['character']] == ['Level', 'Experience']
+        assert ingest(full)['characterUpdated']
         other = ingest(full, group='Other')['snapshotId']
         assert other != a and b'same campaign' in cli('compare', a, other, code=1)
         with closing(sqlite3.connect(database)) as db:
@@ -227,4 +251,4 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         for suffix in ('', '-journal', '-wal', '-shm'):
             Path(str(database) + suffix).unlink(missing_ok=True)
-print('Parser, character, history, branching, integrity and migration checks passed')
+print('Parser, character, treasury, history, branching, integrity and migration checks passed')
