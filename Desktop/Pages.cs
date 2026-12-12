@@ -22,10 +22,19 @@ static class Pages
             TreasuryPage.Draw(page, entries, index, titleSize, section, choose);
             return page;
         }
-        string title = tab switch { 2 => "Company roll", 5 => "Quest journal", _ => entry.Heading };
+        if (tab == 2) {
+            page.Children.Add(Heading(section switch {
+                1 => "Morale of the company", 2 => "Provisions", 3 => "Army history", _ => "Company roll"
+            }, titleSize));
+            page.Children.Add(Sections(["Company", "Morale", "Provisions", "History"], section, choose));
+            page.Children.Add(Flourish());
+            if (section == 0) Army(page, entry);
+            else ArmyLedger.Draw(page, entries[..(index + 1)], section);
+            return page;
+        }
+        string title = tab == 5 ? "Quest journal" : entry.Heading;
         page.Children.Add(Heading(title, titleSize));
         switch (tab) {
-            case 2: Army(page, entry); break;
             case 5: Quests(page, entries, index); break;
             default: Chronicle(page, entry); break;
         }

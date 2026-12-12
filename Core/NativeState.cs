@@ -2,8 +2,9 @@ record NativeState(string CampaignDate, string CampaignTime, bool PartyNameMatch
                    int TroopLevel, bool LevelMatchesHeader, uint Gold, long GoldOffset,
                    int Experience, float Health, long MaxHealth, long PartyLimit, float Morale,
                    TroopStack[] Stacks, Quest[] QuestStates, CharacterStats Character, List<Noble> Nobles,
-                   RealmState Realm, Settlement[] Settlements)
+                   RealmState Realm, Settlement[] Settlements, Provisions? Stores = null)
 {
+    internal byte[] Face { get; init; } = [];
     public ExperienceProgress? Progress => LevelMatchesHeader ? ExperienceProgress.At(TroopLevel, Experience) : null;
     public double HealthPercent => 100.0 * Health / MaxHealth;
     public long MemberCount => Stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count);

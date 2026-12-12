@@ -4,7 +4,10 @@ record CalendarFields(int Hour, int Day, int Week, int Month, int Year);
 record ParsedSave(string Scope, int Signature, int Version, int Module, string Slot,
                   string Player, int Level, float RawDate, ulong RawGameTime,
                   CalendarFields RawCalendar, string Log, NativeState? Native,
-                  long BytesParsed, long FileBytes);
+                  long BytesParsed, long FileBytes)
+{
+    internal string? SignatureKey { get; init; }
+}
 
 static class SaveParser
 {
@@ -34,7 +37,8 @@ static class SaveParser
             throw new InvalidDataException("Implausible header");
         ulong ticks = reader.ReadUInt64();
         // Seed, save mode, five difficulty/speed fields, date timer.
-        reader.Skip(7 * 4 + 8);
+        int seed = Int();
+        reader.Skip(6 * 4 + 8);
         var calendar = new CalendarFields(Int(), Int(), Int(), Int(), Int());
         reader.Skip(5 * 4);
         reader.Text(1 << 20);
@@ -49,6 +53,10 @@ static class SaveParser
         }
         return new ParsedSave(native is null ? "Unverified prefix only" : "Native 1.174 campaign",
             signature, version, module, slot, player, level, date, ticks, calendar, log,
-            native, stream.Position, stream.Length);
+            native, stream.Position, stream.Length) {
+            // Corroboration for an explicit recording association, never an identity proof.
+            SignatureKey = native == null || seed == 0 || !native.Face.Any(b => b != 0) ? null :
+                Convert.ToHexString(SHA256.HashData([..BitConverter.GetBytes(seed), ..native.Face]))
+        };
     }
 }

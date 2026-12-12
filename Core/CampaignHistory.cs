@@ -18,6 +18,8 @@ sealed class CampaignHistory(HistoryStore store)
         }
         var path = new List<long>();
         while (tip is long id) {
+            if (path.Count >= parents.Count && parents.ContainsKey(id))
+                throw new InvalidDataException("Circular campaign ancestry.");
             if (!parents.TryGetValue(id, out tip))
                 throw new ArgumentException($"Snapshot {id} does not belong to this campaign.");
             path.Add(id);
@@ -29,6 +31,7 @@ sealed class CampaignHistory(HistoryStore store)
     private static object Describe(Snapshot snapshot) => new {
         snapshot.Info,
         snapshot.Character,
+        snapshot.Stores,
         progress = ExperienceProgress.At(snapshot.Info.Level, snapshot.Info.Experience),
         snapshot.Stacks,
         questStates = snapshot.QuestStates.Where(q => q.Progression != 0 || q.Notes.Count != 0)

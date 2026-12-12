@@ -207,7 +207,9 @@ with tempfile.TemporaryDirectory() as folder:
         assert first['imported'] and not ingest(full)['imported']
         original = cli('snapshots', 'Test')
         with closing(sqlite3.connect(database)) as db:
-            remove_places = ('DROP TABLE settlements; DROP TABLE rolls; '
+            remove_beta = ('ALTER TABLE snapshots DROP COLUMN provisions; ALTER TABLE snapshots DROP COLUMN note; '
+                           'ALTER TABLE snapshots DROP COLUMN signature_key; ALTER TABLE campaigns DROP COLUMN archived; ')
+            remove_places = remove_beta + ('DROP TABLE settlements; DROP TABLE rolls; '
                              'ALTER TABLE snapshots DROP COLUMN transfers; PRAGMA user_version = 4;')
             remove_realm = remove_places + ('DROP TABLE diplomacy; DROP TABLE kingdoms; DROP INDEX children; '
                             'ALTER TABLE snapshots DROP COLUMN player_faction; '
@@ -494,7 +496,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert directory(other)['transfers'][0]['to'] == 'trp_kingdom_1_lord'
         assert cli('snapshots', 'Places') == original
         with closing(sqlite3.connect(database)) as db:
-            assert db.execute('PRAGMA user_version').fetchone() == (5,)
+            assert db.execute('PRAGMA user_version').fetchone() == (6,)
             for table_name in ('kingdoms', 'diplomacy'):
                 try:
                     db.execute(f'INSERT INTO {table_name} SELECT * FROM {table_name} LIMIT 1')

@@ -32,9 +32,9 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         var hero = ReadTroops(troops, stacks, honour, rule);
         reader.Skip(42 * 4);
         int items = TableCount("item_kinds1");
-        for (int i = 0; i < items; i++)
-            SkipSlots();
-        reader.Skip(2 * 8 + 4 * 4); // Player face keys and battle counters.
+        var food = ReadProvisions(items);
+        var face = reader.ReadBytes(16);
+        reader.Skip(16); // Battle counters.
         if (reader.Position != reader.BaseStream.Length)
             throw new InvalidDataException($"Unexpected trailing data at byte {reader.Position}");
 
@@ -43,7 +43,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         return new NativeState(campaignDate, campaignTime, partyName == player,
             hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
             hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
-            stacks, questStates, hero.Character, nobles, realm, Settlements(realm));
+            stacks, questStates, hero.Character, nobles, realm, Settlements(realm), food) { Face = face };
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -420,7 +420,11 @@ sealed partial class NativeReader(SaveReader reader, string directory)
                     player = new Player(level, gold, offset, experience, health, maxHealth, partyLimit, stats);
                 }
                 int faction = reader.ReadInt32();
-                reader.Skip((96 + 10) * 8 + 4 * 8); // Inventory, equipment, face.
+                if (i == 0) {
+                    for (int slot = 0; slot < 96; slot++)
+                        pack.Add((reader.ReadInt32(), reader.ReadUInt32()));
+                } else reader.Skip(96 * 8);
+                reader.Skip(10 * 8 + 4 * 8); // Equipment and face.
                 string name = troops[i].Name;
                 if (reader.ReadBoolean()) {
                     name = reader.Text();

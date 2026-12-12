@@ -7,10 +7,10 @@ record SnapshotInfo(long Id, string Campaign, long? ParentId, string Sha256, str
                     long PartyLimit, long MemberCount, long PrisonerCount, long WeeklyWages, float Morale);
 
 record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates, CharacterStats? Character, RealmChange[]? Politics,
-                Transfer[]? Transfers = null);
+                Transfer[]? Transfers = null, Provisions? Stores = null, string? Note = null);
 record CampaignInfo(long Id, string Campaign, long SnapshotCount);
 record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256,
-                    bool? CharacterUpdated = null, bool? NoblesUpdated = null, bool? RealmUpdated = null, bool? SettlementsUpdated = null);
+                    bool? CharacterUpdated = null, bool? NoblesUpdated = null, bool? RealmUpdated = null, bool? SettlementsUpdated = null, bool? StoresUpdated = null);
 
 sealed partial class HistoryStore : IDisposable
 {
@@ -104,8 +104,17 @@ sealed partial class HistoryStore : IDisposable
             case 4:
                 using (var migration = Command(SettlementSchema, tx))
                     migration.ExecuteNonQuery();
-                break;
+                goto case 5;
             case 5:
+                using (var migration = Command("""
+                    ALTER TABLE snapshots ADD COLUMN provisions TEXT;
+                    ALTER TABLE snapshots ADD COLUMN signature_key TEXT;
+                    ALTER TABLE snapshots ADD COLUMN note TEXT;
+                    ALTER TABLE campaigns ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+                    PRAGMA user_version = 6;
+                    """, tx)) migration.ExecuteNonQuery();
+                goto case 6;
+            case 6:
                 break;
             default:
                 throw new InvalidDataException("Unsupported history database version. No changes made.");
@@ -138,9 +147,10 @@ sealed partial class HistoryStore : IDisposable
             bool noblesUpdated = FillNobles(existing, state.Nobles, tx);
             bool realmUpdated = FillRealm(existing, state.Realm, tx);
             bool placesUpdated = FillSettlements(existing, state.Settlements, tx);
+            bool storesUpdated = FillStores(existing, save, tx);
             tx.Commit();
             return new ImportResult(false, existing, label, null, sha256, updated ? true : null, noblesUpdated ? true : null,
-                realmUpdated ? true : null, placesUpdated ? true : null);
+                realmUpdated ? true : null, placesUpdated ? true : null, storesUpdated ? true : null);
         }
         if (reprocessOnly)
             throw new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.");
@@ -192,6 +202,7 @@ sealed partial class HistoryStore : IDisposable
         Bind("$quests", JsonSerializer.Serialize(state.QuestStates, Storage));
         Bind("$character", JsonSerializer.Serialize(state.Character, Storage));
         long id = (long)insert.ExecuteScalar()!;
+        FillStores(id, save, tx);
         FillNobles(id, state.Nobles, tx);
         FillRealm(id, state.Realm, tx);
         FillSettlements(id, state.Settlements, tx);
@@ -201,6 +212,20 @@ sealed partial class HistoryStore : IDisposable
 
     // Called only after an exact campaign + SHA-256 match, inside the import transaction.
     // Preserve existing facts even if optional module tables have since changed.
+    private bool FillStores(long id, ParsedSave save, SqliteTransaction tx)
+    {
+        using var cmd = Command("""
+            UPDATE snapshots SET provisions=coalesce(provisions,$food),signature_key=coalesce(signature_key,$key)
+            WHERE id=$id AND ((provisions IS NULL AND $food IS NOT NULL) OR
+                              (signature_key IS NULL AND $key IS NOT NULL))
+            """, tx);
+        cmd.Parameters.AddWithValue("$id", id);
+        cmd.Parameters.AddWithValue("$food", save.Native?.Stores is {} food ?
+            JsonSerializer.Serialize(food, Storage) : DBNull.Value);
+        cmd.Parameters.AddWithValue("$key", (object?)save.SignatureKey ?? DBNull.Value);
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
     private bool FillCharacter(long id, CharacterStats parsed, SqliteTransaction tx)
     {
         using var read = Command("SELECT character_json FROM snapshots WHERE id = $id", tx);
@@ -266,7 +291,7 @@ sealed partial class HistoryStore : IDisposable
     public Snapshot Get(long id)
     {
         using var cmd = Command($"""
-            SELECT {Columns}, s.stacks, s.quests, s.character_json, s.realm_changes, s.transfers
+            SELECT {Columns}, s.stacks, s.quests, s.character_json, s.realm_changes, s.transfers, s.provisions, s.note
             FROM snapshots s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = $id
             """);
         cmd.Parameters.AddWithValue("$id", id);
@@ -278,6 +303,8 @@ sealed partial class HistoryStore : IDisposable
             JsonSerializer.Deserialize<Quest[]>(row.GetString(20), Storage) ?? throw new InvalidDataException("Missing quests."),
             row.IsDBNull(21) ? null : JsonSerializer.Deserialize<CharacterStats>(row.GetString(21), Storage),
             row.IsDBNull(22) ? null : JsonSerializer.Deserialize<RealmChange[]>(row.GetString(22), Storage),
-            row.IsDBNull(23) ? null : JsonSerializer.Deserialize<Transfer[]>(row.GetString(23), Storage));
+            row.IsDBNull(23) ? null : JsonSerializer.Deserialize<Transfer[]>(row.GetString(23), Storage),
+            row.IsDBNull(24) ? null : JsonSerializer.Deserialize<Provisions>(row.GetString(24), Storage),
+            row.IsDBNull(25) ? null : row.GetString(25));
     }
 }
