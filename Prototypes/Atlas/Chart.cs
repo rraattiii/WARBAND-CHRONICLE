@@ -48,10 +48,19 @@ sealed class Chart : Control
     }
 
     public Point Screen(Settlement s) => Relief.PointOf(s) * (Wide * Zoom / Relief.Width) + pan;
-    public Settlement? Pick(Point at) => sheet.Locations.Where(Relief.Located)
-        .Select(s => (value:s, dist: ((Vector)(Screen(s)-at)).Length))
-        .Where(pair => pair.dist < (pair.value.Kind == "Town" ? 15 : 10))
-        .MinBy(pair=>pair.dist).value;
+    public Settlement? Pick(Point at)
+    {
+        Settlement? nearest = null;
+        double best = double.PositiveInfinity;
+        foreach (var s in sheet.Locations) {
+            if (!Relief.Located(s)) continue;
+            var distance = ((Vector)(Screen(s)-at)).Length;
+            if (distance >= best || distance >= (s.Kind == "Town" ? 15 : 10)) continue;
+            nearest = s;
+            best = distance;
+        }
+        return nearest;
+    }
 
     Vector Clamp(Vector offset) => new(Math.Clamp(offset.X, Wide*(1-Zoom), 0), Math.Clamp(offset.Y, High*(1-Zoom), 0));
     public void Magnify(double factor, Point? anchor = null)
@@ -189,8 +198,8 @@ sealed class Chart : Control
             if (change || hot || chosen) {
                 double radius = s.Kind == "Town" ? 18 : s.Kind == "Castle" ? 11 : 7;
                 dc.DrawEllipse(Brush.Parse("#75FFF1BC"),new Pen(Cream,3),p,radius,radius);
-                dc.DrawEllipse(null,new Pen(hot ? Blue : Wine,1.8),p,radius,radius);
-                if (chosen) dc.DrawEllipse(null,new Pen(Wine,1),p,radius+3,radius+3);
+                dc.DrawEllipse(null,new Pen(change ? Wine : Blue,1.8),p,radius,radius);
+                if (chosen) dc.DrawEllipse(null,new Pen(Blue,1.4),p,radius+3,radius+3);
             }
             Mark(dc,p,s.Kind,Pigment(sheet.Kingdoms.FirstOrDefault(k=>k.Id==s.FactionId)?.Colour ?? 0xff98785d));
             double r = s.Kind == "Town" ? 11 : s.Kind == "Castle" ? 6 : 3;

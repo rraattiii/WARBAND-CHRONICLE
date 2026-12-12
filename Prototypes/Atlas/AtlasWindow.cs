@@ -180,7 +180,7 @@ sealed class AtlasWindow : Window
     {
         FrameIndex=Math.Clamp(n,0,Path.Sheets.Length-1);
         if (!autoplay || FrameIndex==Path.Sheets.Length-1) Stop();
-        if (autoplay) focus = null;
+        focus = null;
         var biggest=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").FirstOrDefault();
         if (biggest!=null) chosen=biggest.Code;
         if (chosen==null || !Current.Index.ContainsKey(chosen))
@@ -198,7 +198,7 @@ sealed class AtlasWindow : Window
         int holders=Current.Changes.Count(c=>c.Holder!=null);
         fact = FrameIndex==0 ? "Opening record" : changed+holders==0 ? "No change of rule or ownership" :
             changed==0 ? $"{Count(holders,"change")} of holder    ·    Same kingdom" :
-            $"{Count(changed,"settlement")} under new rule    ·    {Count(holders,"new holder")}";
+            $"{Count(changed,"settlement")} under new rule    ·    {Count(holders,"change")} of holder";
         Chart.Load(Current,images[Current],chosen,focus);
         ledger.Children.Clear();
         var tabs = Sections(["Synthetic demo","Campaign saves"],Path.Synthetic?0:1,i=>Switch(i==0));
@@ -297,6 +297,31 @@ sealed class AtlasWindow : Window
             "Schematic view. Borders follow the nearest settlement.",16,Blue);
         note.Margin=new Thickness(0,10,0,0);
         ledger.Children.Add(note);
+        var guide = new StackPanel { Orientation=Orientation.Horizontal, Spacing=6, Margin=new Thickness(0,12,0,0),
+            HorizontalAlignment=HorizontalAlignment.Center };
+        foreach (var kind in new[]{"Town","Castle","Village","Changed"}) {
+            guide.Children.Add(new Symbol(kind));
+            var text=Text(kind,16,Blue,true);
+            text.Margin=new Thickness(0,0,7,0);
+            guide.Children.Add(text);
+        }
+        ledger.Children.Add(guide);
+    }
+
+    sealed class Symbol : Control
+    {
+        readonly string kind;
+        public Symbol(string kind) {
+            this.kind=kind;
+            Width=kind=="Town"?25:kind=="Village"?12:18;
+            Height=30;
+        }
+        public override void Render(DrawingContext context)
+        {
+            var centre=new Point(Width/2,17);
+            if(kind=="Changed") context.DrawEllipse(null,new Pen(Wine,2),centre,7,7);
+            else Chart.Mark(context,centre,kind,Blue);
+        }
     }
 
     void TimelineStrip()

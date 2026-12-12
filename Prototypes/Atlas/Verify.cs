@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.Diagnostics;
 
 namespace WarbandChronicle;
 
@@ -57,6 +58,16 @@ static class Verify
             lines.Add($"Recorded {real[i].Info.CampaignTime} | {real[i].Locations.Length} locations, {real[i].Changes.Length} transfers.");
         }
         lines.Add($"Round trips and picking passed for {passed} saved positions.");
+        int gaps = 0;
+        for (int y=1; y<Chart.High; y+=24)
+            for (int x=1; x<Chart.Wide; x+=24) {
+                var point = new Point(x,y);
+                if (w.Current.Locations.Any(s => ((Vector)(w.Chart.Screen(s)-point)).Length <= 15)) continue;
+                Check(w.Chart.Pick(point) is null, "empty terrain selected a settlement");
+                gaps++;
+            }
+        Check(gaps>0,"no empty terrain sampled");
+        lines.Add($"Empty terrain returned no selection at {gaps} points.");
         Capture("Campaign");
         w.Chart.Magnify(2.25);
         Capture("Zoom");
@@ -80,6 +91,24 @@ static class Verify
         w.Toggle();Check(w.Playing && w.FrameIndex==0,"replay");
         w.Go(3);w.Go(2);Check(!w.Playing && w.Current==demo[2],"backward seek");
         lines.Add("Passed pause, replay, step, backward seek, timeline switch, automatic stop and recorded transfer checks.");
+        // Let the normal dispatcher drive the demo. Only the preview content
+        // is captured, even if the user is busy in another window.
+        w.Go(0);
+        w.Toggle();
+        var elapsed=Stopwatch.StartNew();
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var pulse=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(80) };
+        int next=0;
+        pulse.Tick+=(_,_)=>{
+            if (w.FrameIndex != next) return;
+            Capture($"Playback-{next++}");
+            if(next==demo.Length) stop.Cancel();
+        };
+        pulse.Start();
+        Dispatcher.UIThread.MainLoop(stop.Token);
+        pulse.Stop();
+        Check(next==demo.Length && !w.Playing,"live timer failed to advance or stop");
+        lines.Add($"Dispatcher playback reached all {demo.Length} records and stopped in {elapsed.Elapsed.TotalSeconds:F1} seconds.");
         File.WriteAllLines(Path.Combine(output,"checks.txt"),lines);
     }
 }
