@@ -188,7 +188,8 @@ sealed class Relief : IDisposable
     static byte Limit(double n) => (byte)Math.Clamp(n, 0, 255);
 
     // Only political control and emphasis change the wash. Holder changes
-    // reuse the same image. Three recent views bound memory during playback.
+    // reuse the same image. Six recent views bound memory during playback.
+    internal const int MaxImages=6;
     readonly List<(string Key, Bitmap Image)> recent=[];
     internal int Cached => recent.Count;
     public void Dispose()
@@ -262,7 +263,7 @@ sealed class Relief : IDisposable
         var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
             new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
         recent.Add((key,image));
-        if(recent.Count>3) {recent[0].Image.Dispose();recent.RemoveAt(0);}
+        if(recent.Count>MaxImages) {recent[0].Image.Dispose();recent.RemoveAt(0);}
         return image;
     }
 }

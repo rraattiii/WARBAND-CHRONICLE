@@ -210,6 +210,7 @@ sealed class Chart : Control
         var visible=sheet.Locations.Where(Visible).OrderBy(s=>s.Code,StringComparer.Ordinal).ToArray();
         var changes=sheet.Changes.ToDictionary(t=>t.Code);
         var avoid=new List<Rect>();
+        var villageDots=new List<Rect>();
         if(Zoom==1 && visible.All(s=>((Vector)(Screen(s)-new Point(81,83))).Length>70)) {
             Compass(dc);
             avoid.Add(new Rect(15,15,132,132));
@@ -227,7 +228,9 @@ sealed class Chart : Control
             Mark(dc,p,s.Kind,Pigment(sheet.Kingdoms.FirstOrDefault(k=>k.Id==s.FactionId)?.Colour ?? 0xff98785d));
             double r=chosen ? radius+6 : change!=null ? radius+2 : s.Kind=="Town" ? 13 : s.Kind=="Castle" ? 8 : 4;
             double top=s.Kind=="Town" ? Math.Max(19,r) : r;
-            avoid.Add(new Rect(p.X-r,p.Y-top,2*r,top+r));
+            var block=new Rect(p.X-r,p.Y-top,2*r,top+r);
+            if(s.Kind=="Village" && !chosen && !hot)villageDots.Add(block);
+            else avoid.Add(block);
         }
 
         Labels.Clear();
@@ -241,27 +244,32 @@ sealed class Chart : Control
             var label=Letters(s.Name,size,main ? Wine : Outline);
             var glow=Letters(s.Name,size,Cream);
             double w=label.Width,h=size+2;
-            double gap=(s.Kind=="Town"?14:s.Kind=="Castle"?9:6)+(main ? 11 : changes.ContainsKey(s.Code)?6:0);
+            double gap=(s.Kind=="Town"?15:s.Kind=="Castle"?10:6)+(main ? 11 : changes.ContainsKey(s.Code)?6:0);
             double above=p.Y-gap-h-(s.Kind=="Town"?6:0);
             Point[] candidates=[new(p.X-w/2,p.Y+gap),new(p.X+gap,p.Y-h/2),new(p.X-w-gap,p.Y-h/2),
                 new(p.X-w/2,above),new(p.X-w-7,p.Y+gap),new(p.X+6,p.Y+gap),new(p.X-w-7,above),new(p.X+6,above)];
             Rect? found=null;
+            int fewest=int.MaxValue;
             foreach(var q in candidates) {
                 var r=new Rect(q.X,q.Y,w,h).Inflate(1.5);
                 if(r.Left<4 || r.Right>Wide-4 || r.Top<4 || r.Bottom>High-4 ||
                     Labels.Values.Any(u=>u.Intersects(r)) || avoid.Any(a=>a.Intersects(r))) continue;
-                found=r;break;
+                int dots=villageDots.Count(dot=>dot.Intersects(r));
+                if(dots>=fewest || dots>0 && !main && s.Kind!="Town")continue;
+                found=r;fewest=dots;
+                if(dots==0) break;
             }
-            if(found==null && selected==s.Code) {
-                // A crowded edge still gets a label. Use the nearest clear line.
+            if(found==null && (selected==s.Code || s.Kind=="Town")) {
+                // Search a small neighbourhood before dropping a town label.
                 double left=Math.Clamp(p.X-w/2,6,Math.Max(6,Wide-w-6));
-                for(int d=0;d<High && found==null;d+=5) foreach(int sign in new[]{1,-1}) {
+                for(int d=0;d<=15 && found==null;d+=5) foreach(int sign in new[]{1,-1}) foreach(int dx in new[]{-16,16,-30,30,0}) {
                     double top=sign>0?p.Y+gap+d:above-d;
-                    var r=new Rect(left,top,w,h).Inflate(1.5);
-                    if(r.Top<4 || r.Bottom>High-4 || avoid.Any(a=>a.Intersects(r)))continue;
+                    var r=new Rect(left+dx,top,w,h).Inflate(1.5);
+                    if(found!=null || r.Left<4 || r.Right>Wide-4 || r.Top<4 || r.Bottom>High-4 ||
+                        avoid.Any(a=>a.Intersects(r)) || Labels.Values.Any(a=>a.Intersects(r)))continue;
                     found=r;break;
                 }
-                found??=new Rect(left,Math.Clamp(p.Y+gap,6,High-h-6),w,h);
+                if(selected==s.Code)found??=new Rect(left,Math.Clamp(p.Y+gap,6,High-h-6),w,h);
             }
             if(found is not Rect box) continue;
             Labels[s.Code]=box;

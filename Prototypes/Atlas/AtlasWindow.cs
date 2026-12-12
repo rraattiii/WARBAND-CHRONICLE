@@ -49,7 +49,7 @@ sealed partial class AtlasWindow : Window
         terrain = map.HasTerrain;
         Title = "Warband Chronicle · Atlas of Calradia · Isolated preview";
         Width = PageWidth; Height = PageHeight;
-        MinWidth = 930; MinHeight = 560;
+        MinWidth = 720; MinHeight = 390;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Opened += (_,_) => {
             if (Screens.ScreenFromWindow(this) is { } s) {
@@ -85,9 +85,13 @@ sealed partial class AtlasWindow : Window
         sheet.Place(FindPanel());
         var cover = Ink.Grid();
         cover.Margin = new Thickness(15,0);
-        cover.Place(new Border { Background=Leather, BorderBrush=Trim, BorderThickness=new Thickness(2), Padding=new Thickness(14),
-            BoxShadow=BoxShadows.Parse("0 3 8 0 #130802, inset 0 0 8 4 #200D06"),CornerRadius=new CornerRadius(7),
-            Child=new Border { BorderBrush=Trim,BorderThickness=new Thickness(1),Child=sheet } });
+        cover.Place(new Border { Background=Leather, BorderBrush=Trim, BorderThickness=new Thickness(2),
+            BoxShadow=BoxShadows.Parse("0 3 8 0 #130802, inset 0 0 8 4 #200D06"),CornerRadius=new CornerRadius(7) });
+        cover.Place(new Border { BorderBrush=Trim,BorderThickness=new Thickness(1),Margin=new Thickness(16) });
+        // Keep the live sheet out of the rounded frame's extra drawing layer.
+        // Nested layers can apply the render target DPI twice on scaled captures.
+        sheet.Margin=new Thickness(17);
+        cover.Place(sheet);
         foreach (var x in new[]{1,-1}) foreach (var y in new[]{1,-1})
             cover.Place(new Image { Source=BookArt.Corner, Width=65,Height=65,
                 HorizontalAlignment=x==1 ? HorizontalAlignment.Left : HorizontalAlignment.Right,
@@ -283,6 +287,8 @@ sealed partial class AtlasWindow : Window
         later.IsEnabled=FrameIndex<Path.Sheets.Length-1;
         play.IsEnabled=Path.Sheets.Length>1;
         fact=Path.Last<0 ? "No saves recorded." : Summary(Current,FrameIndex);
+        if(FrameIndex>0 && Path.Events.Length==0 && Current.Locations.Length>0)
+            fact=$"{Count(Current.Locations.Length,"settlement")}   ·   {Count(Current.Kingdoms.Count(k=>k.Active==true),"active kingdom")}";
         if(FrameIndex>0 && Path.Sheets[FrameIndex-1].Locations.Length==0) fact="No earlier settlement information.";
         Chart.Load(Current,map.Draw(Current,focus),chosen,focus);
         ledger.Children.Clear();
@@ -354,9 +360,11 @@ sealed partial class AtlasWindow : Window
             ledger.Children.Add(b);
             ledger.Children.Add(Rule());
         }
-        var divider=Flourish();
-        divider.Margin=new Thickness(0,3,0,0);
-        ledger.Children.Add(divider);
+        if(focus==null) {
+            var divider=Flourish();
+            divider.Margin=new Thickness(0,3,0,0);
+            ledger.Children.Add(divider);
+        }
     }
 
     internal string? Chosen => chosen;
@@ -392,6 +400,7 @@ sealed partial class AtlasWindow : Window
         if(focus is int id) {
             var holdings=Current.Locations.Where(s=>s.FactionId==id).ToArray();
             var line=Ink.Grid("*,Auto");
+            line.Margin=new Thickness(0,2);
             line.Place(Text($"{Short(holdings.FirstOrDefault()?.Kingdom)}   ·   {Count(holdings.Length,"settlement")}",17,Wine,true));
             line.Place(Link(Text("Clear",17,Blue,true),"Clear kingdom",()=>Highlight(id)),1);
             ledger.Children.Add(line);

@@ -9,11 +9,9 @@ namespace WarbandChronicle;
 
 sealed partial class AtlasWindow
 {
-    readonly Border finder=new() {
-        Width=562,Padding=new Thickness(21,14),Margin=new Thickness(0,35,0,0),
+    readonly Grid finder=new() {
+        Width=562,Margin=new Thickness(0,35,0,0),
         HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,
-        Background=new ImageBrush(BookArt.DialogPaper){Stretch=Stretch.Fill},
-        BorderBrush=Leather,BorderThickness=new Thickness(4),BoxShadow=BoxShadows.Parse("0 6 18 0 #75351308"),
         IsVisible=false
     };
     readonly StackPanel matches=new();
@@ -30,7 +28,7 @@ sealed partial class AtlasWindow
             .ThenBy(s=>s.Name,StringComparer.OrdinalIgnoreCase).ThenBy(s=>s.Code,StringComparer.Ordinal).ToArray();
     }
 
-    Border FindPanel()
+    Grid FindPanel()
     {
         var box=new StackPanel { Spacing=6 };
         var bar=Ink.Grid("*,Auto,Auto");
@@ -40,7 +38,12 @@ sealed partial class AtlasWindow
         box.Children.Add(bar);
         box.Children.Add(query);
         box.Children.Add(matches);
-        finder.Child=box;
+        finder.Place(new Border {
+            Background=new ImageBrush(BookArt.DialogPaper){Stretch=Stretch.Fill},
+            BorderBrush=Leather,BorderThickness=new Thickness(4),BoxShadow=BoxShadows.Parse("0 6 18 0 #75351308")
+        });
+        box.Margin=new Thickness(25,18);
+        finder.Place(box);
         query.TextChanged+=(_,_)=>{if(finder.IsVisible) Filter();};
         return finder;
     }
