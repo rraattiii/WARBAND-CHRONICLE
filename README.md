@@ -19,6 +19,7 @@ The desktop and CLI share the same local database, parser and history rules. The
 - **Character** shows the character sheet, skills grouped by attribute, proficiencies and progression through the selected save. Changes compare adjacent entries with data for the same field.
 - **Army** shows the selected party, wages and prisoners. Health is displayed in hit points.
 - **Treasury** compares balances and weekly wages, plots one point per save and lists dated changes under **History**. Only the selected save and its ancestors count. The first balance is the baseline. Positive and negative totals sum signed differences between saves. They cannot identify transactions. Estimated weeks cover current wages alone and are unavailable at zero wages.
+- **Nobility** lists Native lords, claimants and companions serving as kingdom heroes. Search matches any part of a displayed name, ignoring case and surrounding spaces. Only searches starting with `trp_` match internal ID prefixes. Searching for `King` finds names containing that text. **Rulers** uses the current faction leaders regardless of title. Select a column to sort, combine a group with a saved faction, or open a row for its history. **Changed** compares with the preceding save. **Overview** counts the selected roster and shows the largest changes along its ancestry.
 - **Quests** lists active and recorded outcomes. A previous objective is identified when recovered from an earlier save on this timeline.
 - **Import save** opens the local save and Native folder pickers. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
 
@@ -33,6 +34,8 @@ The override applies to all local desktop profiles. Keep it, screenshots and pri
 ## Build and inspect a Native save
 
 Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.
+
+Run `dotnet run --file tests/NobilitySearch.cs -c Release` from the repository root to test the desktop register filter with synthetic names and IDs. This uses the .NET 10 SDK and requires no game files, database or open window.
 
 The one-argument command reads the prefix through the log. For the campaign fields, pass the installed `Modules\Native` directory as well. The following PowerShell example uses the default Steam location. Adjust the game path and slot as needed. Select a finished save and close the game before checking integrity.
 
@@ -62,6 +65,10 @@ dotnet $cli snapshots Journey
 $next = dotnet $cli import $slot --native $native --campaign Journey --after $first.snapshotId | ConvertFrom-Json
 dotnet $cli summary Journey
 dotnet $cli summary Journey --tip $first.snapshotId
+$register = dotnet $cli nobility Journey --tip $first.snapshotId | ConvertFrom-Json
+if ($register.rows.Count -gt 0) {
+    dotnet $cli nobility Journey --tip $first.snapshotId --troop $register.rows[0].noble.troopId
+}
 dotnet $cli compare $first.snapshotId $next.snapshotId
 dotnet $cli history Journey
 dotnet $cli history Journey --tip $next.snapshotId
@@ -81,7 +88,7 @@ Numeric changes include both endpoints and the signed delta. `observed` covers s
 
 The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
 
-SQLite tracks the schema in `PRAGMA user_version`. Opening a version 1 profile upgrades it to version 2 in one transaction, adding a nullable `character_json` column. Existing snapshots retain all their previous data. Earlier releases cannot open a version 2 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
+SQLite tracks the schema in `PRAGMA user_version`. Opening an older profile upgrades it to version 3 in one transaction. Version 2 added nullable `character_json`. Version 3 adds a register readiness marker and a `nobles` table keyed by snapshot and troop number. Missing data stays unknown. Earlier releases cannot open a version 3 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
 
 For older entries choose **Import Save** and **Restore missing details for an exact match only** in the existing campaign. The CLI equivalent is shown below. Both require the original bytes and refuse an unmatched hash. A normal duplicate import can also fill missing details. Neither path replaces known values, changes the timestamp or moves a snapshot. Without an original, missing details stay unknown. `summary` includes the available character record, XP progress and treasury. `history` and `compare` report character changes in `observed.character`.
 
@@ -104,6 +111,12 @@ Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON
 - `morale` is the main party's saved floating-point value. The thresholds for the game's text labels remain unverified.
 
 Native mode checks the WRDR signature, version 1174, module number 0, nine table sizes, player and main-party identifiers, record bounds and exact end of file. It reads the player hero's unsigned gold field and walks variable-length party records. The date follows Native's `game_get_date_text` from March 23, 1257 with a leap year every four years. The raw calendar counters remain available for comparison.
+
+### Nobility
+
+The module troop index and internal ID identify each noble across snapshots. The save supplies any renamed title and the current hero faction. Leaders come from the active faction's saved leader slot. The player's base relation is troop slot 22. Chronicle applies Native's `troop_get_player_relation` personality and honour adjustments to display the effective value. Faction diplomacy is separate. See [Native slot definitions](https://github.com/CaueVaranda/Warband-Module-System/blob/main/module_constants.py) and [module scripts](https://github.com/CaueVaranda/Warband-Module-System/blob/main/module_scripts.py).
+
+Activity uses occupation. A positive captivity identification also requires the matching prisoner stack. Party links use runtime party IDs. Inactive claimants may have a recorded centre. Exile is not inferred. First and last appearances refer to observed records, independent of whether the player met that noble. Missing values and gaps leave the change unknown, shown as a dash. The register follows the selected parent chain only.
 
 ### Quest records
 
