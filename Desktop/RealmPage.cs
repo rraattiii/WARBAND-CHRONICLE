@@ -110,21 +110,19 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
     {
         Body.Children.Clear();
         scrollHome();
-        var header = Grid("Auto,*");
+        var header = Grid("*");
         header.Margin = new Thickness(0, 0, 0, 6);
         var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements", "Atlas", "Council"], section, n => {
             if (n == 4) { Ready = showAtlas(null); return; }
             if (n == 3) placeCode = null;
             Open(n);
         });
-        tabs.Spacing = 6;
-        header.Place(tabs);
-        if (section != 2 && section != 5) {
-            var stamp = Caps(Current.CampaignTime, size: 17);
-            ToolTip.SetTip(stamp, $"{Entry.Date(Current)}   ✦   {Current.CampaignTime}");
-            stamp.TextAlignment = TextAlignment.Right;
-            header.Place(stamp, 1);
-        }
+        // Keep all six destinations inside the usable width, even beside a scrollbar.
+        tabs.Spacing = 4;
+        var strip = new Viewbox { Child = tabs, Stretch = Stretch.Uniform,
+            StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left };
+        ToolTip.SetTip(strip, $"{Entry.Date(Current)}   ✦   {Current.CampaignTime}");
+        header.Place(strip);
         Body.Children.Add(header);
         Body.Children.Add(DoubleRule());
     }

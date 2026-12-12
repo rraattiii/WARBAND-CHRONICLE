@@ -18,6 +18,11 @@ static class Dialogs
         window.MinWidth = 420;
         window.MinHeight = 200;
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        window.Opened += (_, _) => {
+            if (window.Screens.ScreenFromWindow(window) is not { } screen) return;
+            window.MaxHeight = Math.Max(200,screen.WorkingArea.Height / screen.Scaling - 52);
+            window.MaxWidth = Math.Max(420,screen.WorkingArea.Width / screen.Scaling - 28);
+        };
         window.Background = Brush.Parse("#4E2216");
         window.FontFamily = Book;
         var panel = Ink.Grid(rows: "Auto,*");
