@@ -75,29 +75,39 @@ sealed partial class RealmPage
 
     void LandHistory(List<SettlementVisit> visits)
     {
-        bool changes = false;
+        // Keep the first observation after each gap, and page by interval.
+        var records = new List<(string Stamp, List<string> Lines)>();
         SettlementVisit? previous = null;
         foreach (var v in visits) {
             if (v.Place == null) {
-                if (previous != null || v == visits[0]) Body.Children.Add(Text("A gap in the settlement records.", 17, Wine));
+                if (previous != null || v == visits[0]) records.Add(("A gap in the settlement records.", []));
                 previous = null;
                 continue;
             }
             if (previous?.Place == null) {
-                Body.Children.Add(Text($"{Date(v.Date)}   {v.Time}", 17, Wine, true));
-                Body.Children.Add(Text($"{v.Place.Owner}    ·    {v.Place.Kingdom ?? "Unknown"}", 19));
-                Body.Children.Add(Rule());
+                records.Add(($"{Date(v.Date)}   {v.Time}", [$"{v.Place.Owner}    ·    {v.Place.Kingdom ?? "Unknown"}"]));
             } else {
                 var lines = SettlementText.Changes(previous.Place, v.Place);
-                if (lines.Count > 0) {
-                    changes = true;
-                    Body.Children.Add(Text(SettlementText.Span(previous.Date, previous.Time, v.Date, v.Time), 17, Wine, true));
-                    foreach (string line in lines) Body.Children.Add(Text(line, 18));
-                    Body.Children.Add(Rule());
-                }
+                if (lines.Count > 0)
+                    records.Add((SettlementText.Span(previous.Date, previous.Time, v.Date, v.Time), lines));
             }
             previous = v;
         }
-        if (!changes) Body.Children.Add(Text("No changes recorded so far.", 18));
+        const int size = 6;
+        var ledger = new StackPanel();
+        Body.Children.Add(ledger);
+        void Turn(int page)
+        {
+            scrollHome();
+            ledger.Children.Clear();
+            foreach (var (stamp, lines) in records.Skip(page * size).Take(size)) {
+                ledger.Children.Add(Text(stamp, 17, Wine, true));
+                foreach (string line in lines) ledger.Children.Add(Text(line, 18));
+                ledger.Children.Add(Rule());
+            }
+            if (records.Count == 1) ledger.Children.Add(Text("No changes recorded so far.", 18));
+            if (records.Count > size) ledger.Children.Add(NobilityPage.Pager(page, records.Count, Turn, size));
+        }
+        Turn((records.Count - 1) / size);
     }
 }
