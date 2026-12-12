@@ -78,13 +78,24 @@ Equal(Standing("Count Rowan", 0), null);
 var war = new RealmChange("warBegan", "North and South went from peace to war.", 1, 2);
 var peace = new RealmChange("peaceEstablished", "North and South are no longer at war.", 1, 2);
 Equal(Read(later with { Politics = [war] }).Summary(), "North and South are now at war.");
-Equal(Read(later with { Politics = [peace] }).Summary(), "North and South are at peace again.");
+Equal(Read(later with { Politics = [peace] }).Summary(), "North and South are no longer at war.");
+var truce = new RealmChange("truceBegan", "North and South now have a truce.", 1, 2);
+var armistice = Read(later with { Politics = [peace, truce] });
+Equal(armistice.Heading, "End of a war");
+Equal(armistice.Summary(), "North and South are no longer at war.");
+Equal(Politics(truce), "North and South now have a truce.");
+Equal(Politics(new("playerFactionChanged", "Player allegiance changed from North to South.", 1, 2)),
+    "Our allegiance changed from North to South.");
+Equal(Politics(new("marshalChanged", "North · Marshal changed from Lord Oak to Vacant.", 1)),
+    "North · Lord Oak is no longer marshal and the post is vacant.");
 Equal(Read(growth with { Politics = [war] }).Summary(), "We have twelve more Swadian recruits. North and South are now at war.");
 Equal(Politics(new("marshalChanged", "Kingdom of Ash · Marshal changed from Vacant to Lord Oak.", 1)),
     "Lord Oak is now marshal of the Kingdom of Ash.");
 Equal(Politics(war with { Text = "An older record." }), "An older record.");
 Equal(Read(later with { Character = null }).Summary(), "We have only a partial record for comparison.");
 Equal(new Entry(later, first with { Politics = null }).Summary(), "We have only a partial record for comparison.");
+Equal(Read(later with { Character = character with { Skills = null } }).Summary(), "We have only a partial record for comparison.");
+Equal(Read(later with { Info = later.Info with { PartyLimit = 71 } }).Summary(), "Our company can now number up to 71.");
 Equal(Read(later).Summary(), "Nothing of note in the ledger since our last entry.");
 Equal(PlayerMessages.Import(new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.")),
     "This file doesn’t match a save in this campaign. Choose the original file.");

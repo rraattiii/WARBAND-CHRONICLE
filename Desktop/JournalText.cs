@@ -59,7 +59,7 @@ static class JournalText
             const string vacant = " to Vacant.";
             if (split > 0 && text.EndsWith(vacant, StringComparison.Ordinal)) {
                 string former = text[(split + post.Length)..^vacant.Length];
-                return $"{text[..split]} · The post of {office.ToLowerInvariant()} is vacant after {former}.";
+                return $"{text[..split]} · {former} is no longer {office.ToLowerInvariant()} and the post is vacant.";
             }
             return text;
         }
@@ -68,7 +68,8 @@ static class JournalText
             "warBegan" when text.EndsWith(" went from truce to war.", StringComparison.Ordinal) =>
                 Ending(" went from truce to war.", " are at war after a truce."),
             "warBegan" => Ending(" went from peace to war.", " are now at war."),
-            "peaceEstablished" => Ending(" are no longer at war.", " are at peace again."),
+            "playerFactionChanged" when text.StartsWith("Player allegiance changed from ", StringComparison.Ordinal) =>
+                "Our allegiance changed from " + text["Player allegiance changed from ".Length..],
             "truceExpired" => Ending(" are at peace with the recorded truce period elapsed.",
                 " are at peace now that the truce period has passed."),
             "truceEnded" => Ending(" are at peace with no remaining truce recorded.",

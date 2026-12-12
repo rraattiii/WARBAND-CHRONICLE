@@ -165,9 +165,7 @@ static class CharacterPage
             page.Children.Add(DoubleRule());
             foreach (var change in e.Progression)
                 Line(page, change.Name, $"{Digits(change.Value.Before)}  →  {Digits(change.Value.After)}", Signed(change.Value.Delta));
-            static bool Incomplete(CharacterStats? c) =>
-                c is not { Skills: not null, Renown: not null, Honour: not null, RightToRule: not null };
-            bool partial = Incomplete(e.Save.Character) || Incomplete(before.Save.Character);
+            bool partial = e.PartialProgress;
             if (e.Progression.Count == 0)
                 page.Children.Add(Text(partial ? "No change in the available details." : "No changes since the last save.", 18));
             if (partial) page.Children.Add(Text("Some character details are missing.", 17, Wine));

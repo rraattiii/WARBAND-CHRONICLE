@@ -37,7 +37,7 @@ sealed partial class NobilityPage
         ExtremeLine("Decline", register.Decline);
         if (register.Improvement == null && register.Decline == null) {
             Body.Children.Add(Text(snapshot.ParentId == null ? "There is no earlier save on this timeline." :
-                "No changes in standing between saves we can compare.", 18));
+                "No changes in standing recorded.", 18));
         }
         Body.Children.Add(Text("Personality and honour can affect relations. A dash means the figure is unknown.", 17, Blue));
     }
@@ -62,13 +62,16 @@ sealed partial class NobilityPage
             top.Place(back, 1);
             Body.Children.Add(top);
             var row = register.Rows.Find(r => r.Noble.TroopId == troop && r.Noble.Id == code);
+            string identity = $"Troop #{troop}    ·    {code}";
             if (row == null) {
+                ToolTip.SetTip(top, identity);
                 Body.Children.Add(Text("This noble is missing from the register for this save."));
                 if (history.LastAppearance == null) return;
             } else {
                 var n = row.Noble;
                 var heading = Heading(n.Name, 36);
                 heading.Margin = new Thickness(0, 4, 0, 2);
+                ToolTip.SetTip(heading, identity);
                 Body.Children.Add(heading);
                 var roles = new List<string>();
                 if (n.Ruler == true) roles.Add("Ruler");
@@ -88,7 +91,7 @@ sealed partial class NobilityPage
                 if (facts.Count != 0) Body.Children.Add(Text(string.Join("    ·    ", facts), 18));
                 if (n.Party is string party)
                     Body.Children.Add(Text(n.Captive == true ? $"Held by {party}" : $"Leads {party}", 17));
-                if (n.Center is string town) Body.Children.Add(Text($"Last recorded at {town}", 17));
+                if (n.Center is string town) Body.Children.Add(Text($"Recorded location   ·   {town}", 17));
             }
             var band = Grid("*,*,*,*,*");
             band.Margin = new Thickness(0, 9, 0, 6);
@@ -143,7 +146,6 @@ sealed partial class NobilityPage
             HistoryPage((history.Observations.Count - 1) / PageSize);
             if (row != null && Standing(row.Noble.Name, row.Change) is string sentence)
                 Body.Children.Add(Text(sentence, 18, Tone(row.Change)));
-            Body.Children.Add(Text($"Troop #{troop}    ·    {code}", 15, Blue));
         } catch (Exception e) { Error(version, e); }
     }
 }

@@ -51,6 +51,10 @@ sealed class Entry(Snapshot save, Snapshot? parent)
     public QuestChange[] Quests { get; } = parent == null ? [] :
         SnapshotChanges.Quests(parent.QuestStates, save.QuestStates, true).ToArray();
 
+    static bool Incomplete(CharacterStats? c) =>
+        c is not { Skills: not null, Renown: not null, Honour: not null, RightToRule: not null };
+    public bool PartialProgress => Incomplete(Save.Character) || Incomplete(Parent?.Character);
+
     public static string Date(SnapshotInfo info) => JournalText.Date(info.CampaignDate);
     public static string Choice(SnapshotInfo s) =>
         $"#{s.Id}   {Date(s)}   {s.CampaignTime}    ·    Party {Digits(s.MemberCount)}/{Digits(s.PartyLimit)}    ·    {Coins(s.Gold)}";
@@ -86,7 +90,8 @@ sealed class Entry(Snapshot save, Snapshot? parent)
         if (Quests.Length > 0 || Troops.Length > 0) return (title, $"{text} {news}");
         string heading = first.Kind switch {
             "warBegan" => "A new war",
-            "peaceEstablished" => "Peace restored",
+            // An end to war may also be the start of a truce.
+            "peaceEstablished" => "End of a war",
             "truceBegan" => "A truce",
             "truceEnded" or "truceExpired" => "End of a truce",
             "leaderChanged" => "A change of ruler",
@@ -155,7 +160,9 @@ sealed class Entry(Snapshot save, Snapshot? parent)
             var item = Progression[0];
             return ("Character progress", $"{Info.Player}’s {item.Name} is now {Digits(item.Value.After)}.");
         }
-        if (Save.Character == null || Parent.Character == null || Save.Politics == null || Parent.Politics == null)
+        if (Info.PartyLimit != before.PartyLimit)
+            return ("Company size", $"Our company can now number up to {Digits(Info.PartyLimit)}.");
+        if (PartialProgress || Save.Politics == null || Parent.Politics == null)
             return ("The company roll", "We have only a partial record for comparison.");
         return ("The company roll", "Nothing of note in the ledger since our last entry.");
     }

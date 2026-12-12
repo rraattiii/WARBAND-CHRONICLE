@@ -40,7 +40,7 @@ static class Pages
             page.Children.Add(Text($"{Count(changes.Length - 1, "other change")} in Realm.", 17, Blue));
         if (entry.Parent == null) {
             page.Children.Add(Flourish());
-            page.Children.Add(Table(["Company ledger", "First save"], [
+            page.Children.Add(Table(["Company ledger", "First record"], [
                 ["Treasury", Coins(s.Gold)], ["Party", $"{Digits(s.MemberCount)} / {Digits(s.PartyLimit)}"],
                 ["Weekly wages", Coins(s.WeeklyWages)], ["Prisoners", Digits(s.PrisonerCount)]
             ]));
