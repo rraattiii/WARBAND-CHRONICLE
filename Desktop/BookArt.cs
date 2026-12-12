@@ -40,7 +40,10 @@ static class BookArt
         return result;
     }
 
-    public static readonly Bitmap Wood = Surface(1440, 900, canvas => {
+    // The grain is horizontal. Sample along its slow axis at one third resolution
+    // while retaining all 900 scan lines across the grain.
+    public static readonly Bitmap Wood = Surface(480, 900, canvas => {
+        canvas.Scale(1f/3f, 1);
         using var shade = SKShader.CreateRadialGradient(new SKPoint(720, 450), 840,
             [SKColor.Parse("815031"), SKColor.Parse("382014"), SKColor.Parse("150C07")],
             [0,.76f,1], SKShaderTileMode.Clamp);

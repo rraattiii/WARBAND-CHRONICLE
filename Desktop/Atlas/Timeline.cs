@@ -40,17 +40,25 @@ record Sheet(SnapshotInfo Info, Settlement[] Locations, Kingdom[] Kingdoms, Tran
     }
 }
 
+enum ChangeDisplay { All, Kingdom, Holder, Hidden }
+
 record Timeline(bool Synthetic, Sheet[] Sheets)
 {
     public int[] Events { get; } = Enumerable.Range(0,Sheets.Length)
         .Where(i=>i>0 && Sheets[i].Changes.Length>0).ToArray();
     public int Last=>Sheets.Length-1;
 
-    public int Change(int at,int direction)
+    internal int[] Matching(ChangeDisplay display) => display switch {
+        ChangeDisplay.Kingdom => Events.Where(i=>Sheets[i].Changes.Any(c=>c.Kingdom!=null)).ToArray(),
+        ChangeDisplay.Holder => Events.Where(i=>Sheets[i].Changes.Any(c=>c.Holder!=null)).ToArray(),
+        _ => Events
+    };
+
+    internal static int Change(int[] events,int at,int direction)
     {
-        int index=Array.BinarySearch(Events,at);
+        int index=Array.BinarySearch(events,at);
         int next=index<0 ? ~index+(direction<0 ? -1 : 0) : index+direction;
-        if(next>=0 && next<Events.Length) return Events[next];
+        if(next>=0 && next<events.Length) return events[next];
         return direction<0 ? 0 : at;
     }
 }

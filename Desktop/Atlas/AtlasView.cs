@@ -23,6 +23,10 @@ sealed partial class AtlasView : UserControl
     internal readonly TimeRail Rail;
     readonly TextBlock position=Text("",17,Gold,true,23);
     readonly TextBlock notice=Text("",16,Gold,true,23);
+    int[] events=[];
+    readonly StackPanel displayKeys=new() { Orientation=Orientation.Horizontal, Spacing=10, HorizontalAlignment=HorizontalAlignment.Center };
+    internal ChangeDisplay Display { get; private set; }
+    internal Transfer[] VisibleChanges { get; private set; }=[];
     readonly Button previousChange,nextChange,filter,speed;
     static readonly double[] Rates=[.5,1,2,4];
     int rate=1;
@@ -215,13 +219,30 @@ sealed partial class AtlasView : UserControl
         Stop();
         CloseFind();
         Path=path;
+        Display=ChangeDisplay.All;
+        events=Path.Events;
         ChangesOnly=false;
         focus=null;chosen=null;
         Chart.Magnify(0);
         Go(start);
     }
 
-    int EndIndex => ChangesOnly && Path.Events.Length>0 ? Path.Events[^1] : Path.Last;
+    int EndIndex => ChangesOnly && events.Length>0 ? events[^1] : Path.Last;
+
+    void DisplayChanges(ChangeDisplay mode)
+    {
+        Display=mode;
+        events=Path.Matching(mode);
+        if(events.Length==0) ChangesOnly=false;
+        Stop();
+        Paint();
+    }
+
+    Transfer[] MatchingChanges() => Current.Changes
+        .Where(c=>Display==ChangeDisplay.Kingdom ? c.Kingdom!=null :
+            Display!=ChangeDisplay.Holder || c.Holder!=null)
+        .OrderByDescending(c=>c.Kingdom!=null)
+        .ThenByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").ToArray();
 
     static void Caption(Button button,string text)
     {
@@ -244,13 +265,13 @@ sealed partial class AtlasView : UserControl
 
     internal void FilterChanges()
     {
-        if(Path.Events.Length==0)return;
+        if(events.Length==0)return;
         ChangesOnly=!ChangesOnly;
         if(FrameIndex>=EndIndex) Stop();
         TimelineStrip();
     }
 
-    internal void Jump(int direction) => Go(Path.Change(FrameIndex,direction));
+    internal void Jump(int direction) => Go(Timeline.Change(events,FrameIndex,direction));
     internal void Toggle()
     {
         if(Playing) {Stop();return;}
@@ -263,7 +284,7 @@ sealed partial class AtlasView : UserControl
     internal void Advance()
     {
         if(!Playing)return;
-        Go(ChangesOnly ? Path.Change(FrameIndex,1) : FrameIndex+1,true);
+        Go(ChangesOnly ? Timeline.Change(events,FrameIndex,1) : FrameIndex+1,true);
     }
 
     internal void Go(int n,bool autoplay=false)
@@ -272,7 +293,7 @@ sealed partial class AtlasView : UserControl
         FrameIndex=Math.Clamp(n,0,Math.Max(0,Path.Last));
         if(!autoplay || FrameIndex>=EndIndex) Stop();
         if(focus!=null && !Current.Locations.Any(s=>s.FactionId==focus))focus=null;
-        var biggest=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").FirstOrDefault();
+        var biggest=MatchingChanges().FirstOrDefault();
         if(biggest!=null && focus==null)chosen=biggest.Code;
         if(chosen==null || !Current.Index.ContainsKey(chosen))
             chosen=Current.Locations.Where(s=>s.Kind=="Town" && Relief.Located(s)).MinBy(s=>s.X*s.X+s.Y*s.Y)?.Code;
@@ -305,7 +326,17 @@ sealed partial class AtlasView : UserControl
         if(FrameIndex>0 && Path.Events.Length==0 && Current.Locations.Length>0)
             fact=$"{Count(Current.Locations.Length,"settlement")}   ·   {Count(Current.Kingdoms.Count(k=>k.Active==true),"active kingdom")}";
         if(FrameIndex>0 && Path.Sheets[FrameIndex-1].Locations.Length==0) fact="No earlier settlement information.";
-        Chart.Load(Current,map.Draw(Current,focus),chosen,focus);
+        VisibleChanges=MatchingChanges();
+        if(Display is ChangeDisplay.Kingdom or ChangeDisplay.Holder && FrameIndex>0 &&
+            Current.Locations.Length>0 && Path.Sheets[FrameIndex-1].Locations.Length>0)
+            fact=$"{(Display==ChangeDisplay.Kingdom?"Kingdom":"Holder")} changes at {Count(VisibleChanges.Length,"settlement")}.";
+        foreach(var key in displayKeys.Children.OfType<Button>()) {
+            var text=(TextBlock)key.Content!;
+            bool active=(ChangeDisplay)key.Tag! == Display;
+            text.Foreground=active ? Wine : Blue;
+            text.TextDecorations=active ? TextDecorations.Underline : null;
+        }
+        Chart.Load(Current,map.Draw(Current,focus),chosen,focus,Display);
         register.ScrollToHome();
         ledger.Children.Clear();
         TimelineStrip();
@@ -431,7 +462,7 @@ sealed partial class AtlasView : UserControl
         var row=Ink.Grid("*,Auto");
         var title=Heading(s.Name,28);title.Margin=new Thickness(0);
         row.Place(title);
-        var changes=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").ToArray();
+        var changes=VisibleChanges;
         int i=Array.FindIndex(changes,c=>c.Code==chosen);
         if(changes.Length>1 || changes.Length==1 && i<0) {
             var nav=new StackPanel { Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Spacing=6 };
@@ -481,6 +512,22 @@ sealed partial class AtlasView : UserControl
     {
         var key=new StackPanel();
         key.Children.Add(DoubleRule());
+        foreach(var mode in Enum.GetValues<ChangeDisplay>()) {
+            string label=mode switch {
+                ChangeDisplay.All=>"All changes", ChangeDisplay.Kingdom=>"Kingdom changes",
+                ChangeDisplay.Holder=>"Holder changes", _=>"Hide changes"
+            };
+            string shortLabel=mode switch {
+                ChangeDisplay.Kingdom=>"Kingdom", ChangeDisplay.Holder=>"Holder", _=>label
+            };
+            if(displayKeys.Children.Count>0)displayKeys.Children.Add(Text("✦",10,Wine));
+            var button=Link(Text(shortLabel,17,Blue,true,24),label,()=>DisplayChanges(mode));
+            button.Tag=mode;
+            ToolTip.SetTip(button,mode==ChangeDisplay.Hidden ? "Hide map rings. All changes remain available." :
+                mode==ChangeDisplay.Holder ? "Holder changes, including transfers that also changed kingdoms" : label);
+            displayKeys.Children.Add(button);
+        }
+        key.Children.Add(displayKeys);
         var note=Text(terrain ? "Borders are estimated from nearby settlements." :
             "Terrain unavailable. Borders are estimates.",16,Blue,false,22);
         note.TextAlignment=TextAlignment.Center;
@@ -489,7 +536,7 @@ sealed partial class AtlasView : UserControl
             var guide=new StackPanel { Orientation=Orientation.Horizontal,Spacing=6,HorizontalAlignment=HorizontalAlignment.Center };
             foreach(var kind in group) {
                 guide.Children.Add(new Symbol(kind));
-                var text=Text(kind switch {"Kingdom"=>"New kingdom","Holder"=>"Holder only",_=>kind},16,Blue,true,22);
+                var text=Text(kind switch {"Kingdom"=>"New kingdom","Holder"=>"Holder",_=>kind},16,Blue,true,22);
                 text.Margin=new Thickness(0,0,9,0);
                 guide.Children.Add(text);
             }
@@ -511,16 +558,16 @@ sealed partial class AtlasView : UserControl
 
     void TimelineStrip()
     {
-        Rail.Show(Path,FrameIndex);
+        Rail.Show(Path,FrameIndex,events);
         position.Text=Path.Last<0?"Campaign history":
             $"{(Path.Synthetic?"Example timeline · Fictional events":"Campaign history")}    ·    Record {FrameIndex+1} of {Path.Sheets.Length}";
-        bool any=Path.Events.Length>0;
+        bool any=events.Length>0;
         previousChange.IsVisible=nextChange.IsVisible=filter.IsVisible=any;
         previousChange.IsEnabled=FrameIndex>0;
-        nextChange.IsEnabled=any && FrameIndex<Path.Events[^1];
+        nextChange.IsEnabled=any && FrameIndex<events[^1];
         speed.IsEnabled=Path.Last>0;
         Caption(filter,ChangesOnly?"✓ Changes only":"Changes only");
         filter.Background=ChangesOnly?Wine:Brushes.Transparent;
-        notice.Text=any || Path.Last<1 ? "" : "No changes of rule or ownership were recorded.";
+        notice.Text=any || Path.Last<1 ? "" : "No matching changes recorded.";
     }
 }

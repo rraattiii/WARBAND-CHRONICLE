@@ -14,16 +14,21 @@ sealed class TimeRail(Action<int> seek) : Control
 {
     const double Inset=41;
     Timeline path=new(false,[]);
-    int at;
+    int at, hover=-1;
+    int[] events=[];
     bool dragging;
     static readonly Typeface Face = new(new FontFamily("avares://WarbandChronicle/Assets#Chronicle Semibold"));
     static readonly IBrush Pale=Brush.Parse("#FFF9D8"),Dark=Brush.Parse("#451F14");
     static readonly Pen Edge=new(Gold,1.5),Track=new(Gold,2),Rest=new(Brush.Parse("#B9955F"),2);
     internal readonly List<Rect> Labels=[];
 
-    internal void Show(Timeline line,int current)
+    internal void Show(Timeline line,int current,int[] changes)
     {
-        path=line;at=current;
+        if(path!=line) {
+            ToolTip.SetTip(this,null);
+            hover=-1;
+        }
+        path=line;at=current;events=changes;
         IsEnabled=line.Last>0;
         InvalidateVisual();
     }
@@ -42,7 +47,13 @@ sealed class TimeRail(Action<int> seek) : Control
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
-        if(dragging && Index(e.GetPosition(this).X)!=at) Seek(e.GetPosition(this).X);
+        if(path.Last<0)return;
+        int target=Index(e.GetPosition(this).X);
+        if(dragging && target!=at)seek(target);
+        if(hover==target)return;
+        hover=target;
+        var info=path.Sheets[target].Info;
+        ToolTip.SetTip(this,$"{Date(info.CampaignDate)}   {info.CampaignTime}    ·    Save {target+1} of {path.Sheets.Length}");
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
@@ -67,7 +78,7 @@ sealed class TimeRail(Action<int> seek) : Control
             for(int i=0;i<=path.Last;i++) if(i!=at) Mark(i,3.2,i<at?Gold:Dark);
         } else {
             double previous=-100;
-            foreach(int i in path.Events) {
+            foreach(int i in events) {
                 if(Position(i)-previous<9)continue;
                 Mark(i,2.6,Wine);previous=Position(i);
             }
@@ -86,15 +97,15 @@ sealed class TimeRail(Action<int> seek) : Control
                 (index<path.Last && path.Sheets[index+1].Info.CampaignDate==info.CampaignDate);
             if(!sameDay && repeat) stamp+=" · "+info.CampaignTime;
             var glyph=new FormattedText(stamp,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,Face,16,index==at?Pale:Gold);
-            double x=Math.Clamp(Position(index)-glyph.Width/2,0,Math.Max(0,Bounds.Width-glyph.Width));
-            var rect=new Rect(x,19,glyph.Width,glyph.Height).Inflate(new Thickness(5,0));
+            double x=Math.Clamp(Position(index)-glyph.Width/2,7,Math.Max(7,Bounds.Width-glyph.Width-7));
+            var rect=new Rect(x,19,glyph.Width,glyph.Height).Inflate(new Thickness(10,0));
             if(Labels.Any(box=>box.Intersects(rect)))return;
             Labels.Add(rect);
             dc.DrawText(glyph,new Point(x,19));
         }
         Label(at);
         if(path.Last==0)return;
-        int steps=Math.Clamp((int)(Bounds.Width/(years ? 164:115)),1,path.Last);
+        int steps=Math.Clamp((int)(Bounds.Width/(sameDay ? 90 : years ? 157:120)),1,path.Last);
         for(int i=0;i<=steps;i++) {
             int index=(int)Math.Round((double)i*path.Last/steps);
             if(index!=at)Label(index);

@@ -20,6 +20,10 @@ sealed class Chart : Control
     Bitmap? image;
     string? selected, hover;
     int? focus;
+    ChangeDisplay display;
+    readonly Dictionary<string,string> changes=new();
+    static readonly Pen SmallHolder=new(Wine,1.5,new DashStyle([1.6,1.8],0));
+    static readonly Pen SmallKingdom=new(Wine,1.7);
     readonly Dictionary<uint,IBrush> inks = new();
     readonly Dictionary<(string,int,IBrush),FormattedText> type = new();
     static readonly IBrush Cream = Brush.Parse("#FFEAC1"), Shadow = Brush.Parse("#85341F12");
@@ -36,8 +40,17 @@ sealed class Chart : Control
         Cursor = new Cursor(StandardCursorType.Hand);
     }
 
-    public void Load(Sheet current, Bitmap map, string? chosen, int? highlight)
+    public void Load(Sheet current, Bitmap map, string? chosen, int? highlight, ChangeDisplay mode)
     {
+        if(sheet!=current || display!=mode) {
+            display=mode;
+            changes.Clear();
+            foreach(var c in current.Changes) {
+                if(mode==ChangeDisplay.Hidden) break;
+                if(mode!=ChangeDisplay.Holder && c.Kingdom!=null) changes[c.Code]="Kingdom";
+                else if(mode!=ChangeDisplay.Kingdom && c.Holder!=null) changes[c.Code]="Holder";
+            }
+        }
         sheet = current;
         image = map;
         selected = chosen;
@@ -202,13 +215,15 @@ sealed class Chart : Control
         }
     }
 
+    static readonly Vector[] Halo=[new(1.4,0),new(-1.4,0),new(0,1.4),new(0,-1.4)];
     internal readonly Dictionary<string,Rect> Labels = new();
     public override void Render(DrawingContext dc)
     {
         if (image == null) return;
         dc.DrawImage(image,new Rect(pan.X,pan.Y,Wide*Zoom,High*Zoom));
         var visible=sheet.Locations.Where(Visible).OrderBy(s=>s.Code,StringComparer.Ordinal).ToArray();
-        var changes=sheet.Changes.ToDictionary(t=>t.Code);
+        bool dense=changes.Count>32*Zoom*Zoom;
+        var colours=sheet.Kingdoms.ToDictionary(k=>k.Id,k=>Pigment(k.Colour));
         var avoid=new List<Rect>();
         var villageDots=new List<Rect>();
         if(Zoom==1 && visible.All(s=>((Vector)(Screen(s)-new Point(81,83))).Length>70)) {
@@ -224,8 +239,16 @@ sealed class Chart : Control
             if(chosen) Ring(dc,p,radius+(change==null ? 0 : 4),"Selected");
             else if(hot) dc.DrawEllipse(Tint,ChoiceRing,p,radius+2,radius+2);
             else if(focus!=null && s.FactionId==focus) dc.DrawEllipse(Cream,Fine,p,radius-1,radius-1);
-            if(change!=null) Ring(dc,p,radius,change.Kingdom!=null ? "Kingdom" : "Holder");
-            Mark(dc,p,s.Kind,Pigment(sheet.Kingdoms.FirstOrDefault(k=>k.Id==s.FactionId)?.Colour ?? 0xff98785d));
+            // Keep the changed sites discoverable without 180 competing halos.
+            if(change!=null && (!dense || chosen || hot || s.Kind=="Town" && change=="Kingdom"))
+                Ring(dc,p,radius,change);
+            else if(change!=null && (s.Kind!="Village" || change=="Kingdom")) {
+                double r0=s.Kind=="Town" ? 14 : s.Kind=="Castle" ? 9 : 4.6;
+                dc.DrawEllipse(null,change=="Kingdom"?SmallKingdom:SmallHolder,p,r0,r0);
+            }
+            Mark(dc,p,s.Kind,colours.GetValueOrDefault(s.FactionId ?? -1,Pigment(0xff98785d)));
+            if(dense && s.Kind=="Village" && change=="Holder" && !chosen && !hot)
+                dc.DrawEllipse(Wine,null,p-new Vector(0,4.5),1.25,1.25);
             double r=chosen ? radius+6 : change!=null ? radius+2 : s.Kind=="Town" ? 13 : s.Kind=="Castle" ? 8 : 4;
             double top=s.Kind=="Town" ? Math.Max(19,r) : r;
             var block=new Rect(p.X-r,p.Y-top,2*r,top+r);
@@ -234,16 +257,25 @@ sealed class Chart : Control
         }
 
         Labels.Clear();
-        int Rank(Settlement s) => s.Code==selected ? 0 : s.Code==hover ? 1 : changes.ContainsKey(s.Code) ? 2 :
-            s.Kind=="Town" ? 3 : s.Kind=="Castle" ? 4 : 5;
-        foreach(var s in visible.Where(s=>Rank(s)<=3 || Zoom>=2 && (s.Kind=="Castle" || Zoom>=3.4))
-            .OrderBy(Rank).ThenBy(s=>s.Kind=="Town"?0:s.Kind=="Castle"?1:2)) {
+        int Rank(Settlement s) {
+            if(s.Code==selected)return 0;
+            if(s.Code==hover)return 1;
+            int kind=s.Kind=="Town" ? 2 : s.Kind=="Castle" ? 5 : 8;
+            return kind+(changes.GetValueOrDefault(s.Code) switch {"Kingdom"=>0,"Holder"=>1,_=>2});
+        }
+        bool Label(Settlement s) {
+            if(s.Code==selected || s.Code==hover || s.Kind=="Town")return true;
+            bool political=changes.GetValueOrDefault(s.Code)=="Kingdom";
+            if(s.Kind=="Castle")return Zoom>=(political?1.25:1.65);
+            return Zoom>=(political?2.15:changes.ContainsKey(s.Code)?2.55:3);
+        }
+        foreach(var s in visible.Where(Label).OrderBy(Rank)) {
             var p=Screen(s);
             bool main=s.Code==selected || s.Code==hover;
             int size=main ? 19 : s.Kind=="Town" ? 17 : 15;
             var label=Letters(s.Name,size,main ? Wine : Outline);
             var glow=Letters(s.Name,size,Cream);
-            double w=label.Width,h=size+2;
+            double w=label.Width,h=Math.Max(label.Height,size+2);
             double gap=(s.Kind=="Town"?15:s.Kind=="Castle"?10:6)+(main ? 11 : changes.ContainsKey(s.Code)?6:0);
             double above=p.Y-gap-h-(s.Kind=="Town"?6:0);
             Point[] candidates=[new(p.X-w/2,p.Y+gap),new(p.X+gap,p.Y-h/2),new(p.X-w-gap,p.Y-h/2),
@@ -275,7 +307,7 @@ sealed class Chart : Control
             Labels[s.Code]=box;
             var origin=box.Center-new Vector(w/2,label.Height/2);
             using var alpha=dc.PushOpacity(focus!=null && s.FactionId!=focus && !main ? .65 : 1);
-            for(int i=0;i<8;i++) dc.DrawText(glow,origin+new Vector(Math.Cos(i*Math.PI/4)*1.4,Math.Sin(i*Math.PI/4)*1.4));
+            foreach(var v in Halo)dc.DrawText(glow,origin+v);
             dc.DrawText(label,origin);
         }
         dc.DrawRectangle(null,Fine,new Rect(1,1,Wide-2,High-2));

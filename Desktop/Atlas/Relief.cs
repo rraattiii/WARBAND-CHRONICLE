@@ -187,15 +187,48 @@ sealed class Relief : IDisposable
     };
     static byte Limit(double n) => (byte)Math.Clamp(n, 0, 255);
 
+    // Normalize luminosity without losing the hue of custom or near-black banners.
+    // The register is ordered by stable IDs, including dormant factions. Names and
+    // settlement ownership never affect the choice between similar swatches.
+    internal static Dictionary<int,SKColor> Palette(IEnumerable<Kingdom> kingdoms)
+    {
+        Dictionary<int,SKColor> result=[];
+        foreach(var k in kingdoms.OrderBy(k=>k.Id)) {
+            var ink=Ink(k.Colour);
+            double light=.27*ink.Red+.61*ink.Green+.12*ink.Blue;
+            double offset=Math.Clamp(light,90,159)-light;
+            double range=Math.Max(ink.Red,Math.Max(ink.Green,ink.Blue))-Math.Min(ink.Red,Math.Min(ink.Green,ink.Blue));
+            double strength=range>145 ? 145/range : 1;
+            double Tone(byte channel)=>light+offset+(channel-light)*strength;
+            static int Distance(SKColor a,SKColor b) {
+                int r=a.Red-b.Red,g=a.Green-b.Green,b1=a.Blue-b.Blue;
+                return r*r+g*g+b1*b1;
+            }
+            var best=ink;
+            int separation=-1;
+            foreach(int shift in new[]{0,49,-49,82,-82}) {
+                var candidate=new SKColor(Limit(Tone(ink.Red)+shift),Limit(Tone(ink.Green)+shift),Limit(Tone(ink.Blue)+shift));
+                int nearest=result.Count==0 ? int.MaxValue : result.Values.Min(c=>Distance(c,candidate));
+                if(nearest>separation) { best=candidate; separation=nearest; }
+                if(nearest>=62*62)break;
+            }
+            result[k.Id]=best;
+        }
+        return result;
+    }
+
     // Only political control and emphasis change the wash. Holder changes
     // reuse the same image. Six recent views bound memory during playback.
     internal const int MaxImages=6;
     readonly List<(string Key, Bitmap Image)> recent=[];
+    SKBitmap? ornaments;
     internal int Cached => recent.Count;
     public void Dispose()
     {
         foreach(var item in recent) item.Image.Dispose();
         recent.Clear();
+        ornaments?.Dispose();
+        ornaments=null;
     }
 
     public Bitmap Draw(Sheet sheet, int? focus=null)
@@ -209,10 +242,10 @@ sealed class Relief : IDisposable
             recent.Add(hit);
             return hit.Image;
         }
-        var colours=sheet.Kingdoms.ToDictionary(k=>k.Id,k=>Ink(k.Colour));
+        var colours=Palette(sheet.Kingdoms);
         var wash=owners.Select(id=>{
             var ink=colours.GetValueOrDefault(id,new SKColor(167,146,118));
-            double alpha=id<0 ? .1 : focus==null ? .49 : focus==id ? .68 : .20;
+            double alpha=id<0 ? .1 : focus==null ? .41 : focus==id ? .54 : .15;
             return new SKColor(Limit(252+(ink.Red-252)*alpha),Limit(224+(ink.Green-224)*alpha),Limit(172+(ink.Blue-172)*alpha));
         }).ToArray();
         using var bitmap=new SKBitmap(Width,Height,SKColorType.Bgra8888,SKAlphaType.Opaque);
@@ -237,6 +270,24 @@ sealed class Relief : IDisposable
         });
         Marshal.Copy(buffer,0,bitmap.GetPixels(),buffer.Length);
         using var canvas=new SKCanvas(bitmap);
+        if(signs.Count>0) {
+            ornaments ??= DrawRelief();
+            canvas.DrawBitmap(ornaments,0,0);
+        }
+        canvas.Flush();
+        var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
+            new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
+        recent.Add((key,image));
+        if(recent.Count>MaxImages) {recent[0].Image.Dispose();recent.RemoveAt(0);}
+        return image;
+    }
+
+    // Forest and ridge strokes are independent of the changing political wash.
+    SKBitmap DrawRelief()
+    {
+        var layer=new SKBitmap(Width,Height,SKColorType.Bgra8888,SKAlphaType.Premul);
+        using var canvas=new SKCanvas(layer);
+        canvas.Clear(SKColors.Transparent);
         using var pen=new SKPaint { IsAntialias=true,StrokeWidth=1.25f,StrokeCap=SKStrokeCap.Round };
         foreach(var (x,y,kind,size,tilt) in signs) {
             canvas.Save();
@@ -260,10 +311,6 @@ sealed class Relief : IDisposable
             canvas.Restore();
         }
         canvas.Flush();
-        var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
-            new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
-        recent.Add((key,image));
-        if(recent.Count>MaxImages) {recent[0].Image.Dispose();recent.RemoveAt(0);}
-        return image;
+        return layer;
     }
 }
