@@ -45,6 +45,10 @@ static class Pages
     {
         var s = entry.Info;
         page.Children.Add(Text(entry.Summary(), 22));
+        if (entry.Save.Note is string note) {
+            page.Children.Add(Caps("Personal note"));
+            page.Children.Add(Text(note,19,Blue));
+        }
         bool land = entry.Save.Transfers is { Length: > 0 } && entry.Parent?.Transfers != null;
         if (land && entry.Save.Transfers!.Length > 1)
             page.Children.Add(Text($"{Count(entry.Save.Transfers.Length, "settlement")} changed hands. See Settlements under Realm.", 17, Blue));
