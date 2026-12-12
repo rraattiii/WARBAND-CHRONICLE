@@ -25,6 +25,13 @@ static class Dialogs
         var heading = Text(title, 32, Brown, true);
         heading.Margin = new Thickness(0, 0, 0, 12);
         panel.Place(heading);
+        if (content is StackPanel list && list.Children.LastOrDefault() is StackPanel { Orientation: Orientation.Horizontal } actions) {
+            list.Children.Remove(actions);
+            panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            actions.Margin = new Thickness(0,10,0,0);
+            panel.Place(actions,row:2);
+        }
+        content.Margin = new Thickness(0,0,18,0);
         panel.Place(Scroll(content), row: 1);
         window.Content = new Border {
             BorderBrush = Brush.Parse("#9B7A4F"), BorderThickness = new Thickness(4), Padding = new Thickness(2),
@@ -106,7 +113,7 @@ sealed class ImportWindow : Window
     readonly RadioButton create = new(), append = new(), branch = new(), restore = new();
     readonly TextBlock parentChoice = Text("Choose the previous save  ▾", 18, Blue, true);
     readonly TextBox label = new() { PlaceholderText = "Campaign name", Classes = { "parchment" } };
-    readonly Task<WarbandFolders> discovery = Task.Run(WarbandFolders.Discover);
+    readonly Task<WarbandFolders> discovery;
     readonly TextBlock fileName = Text("Choose a .sav file", 18);
     readonly TextBlock folderName = Text("Choose Modules / Native in your game folder", 18);
     readonly TextBlock status = Text("", 17, Wine);
@@ -114,12 +121,19 @@ sealed class ImportWindow : Window
     string? path, native;
     bool busy;
 
-    public ImportWindow(string? profile, Journal journal)
+    public ImportWindow(string? profile, Journal journal, string? candidate = null)
     {
         this.profile = profile;
         this.journal = journal;
+        var options = new LocalFiles(profile).Load(out _);
+        discovery = Task.Run(() => {
+            var found = WarbandFolders.Discover();
+            return new WarbandFolders(options.Saves ?? found.Saves, options.Module ?? found.Module);
+        });
+        if (candidate != null) { path = candidate; fileName.Text = "Captured " + Path.GetFileName(path)[..4] + " · needs review"; }
         fields.Children.Add(Picker("Select save", fileName, PickFile));
         fields.Children.Add(Picker("Native folder", folderName, PickFolder));
+        fields.Children.Add(Text("Chronicle reads a private copy. Your original save stays untouched.", 17, Blue));
         fields.Children.Add(DoubleRule());
         fields.Children.Add(Caps("Add to campaign"));
         var parentButton = Link(parentChoice, "Choose the previous save", async () => {
@@ -168,6 +182,7 @@ sealed class ImportWindow : Window
                 fileName.Text = "Native save folder found. Choose a save.";
             if (native == null && folders.Module != null)
                 SetModule(folders.Module, detected: true);
+            await Preview();
         };
         Closing += (_, e) => e.Cancel = busy;
     }
@@ -208,6 +223,7 @@ sealed class ImportWindow : Window
             if (files.FirstOrDefault()?.TryGetLocalPath() is string file) {
                 path = file;
                 fileName.Text = Path.GetFileName(path);
+                await Preview();
             }
         } catch (Exception) { status.Text = "Couldn’t open the save picker. Try again."; }
     }
@@ -221,8 +237,20 @@ sealed class ImportWindow : Window
             });
             if (folders.FirstOrDefault()?.TryGetLocalPath() is string dir) {
                 SetModule(dir, detected: false);
+                await Preview();
             }
         } catch (Exception) { status.Text = "Couldn’t open the folder picker. Try again."; }
+    }
+
+    async Task Preview()
+    {
+        string? source = path, module = native;
+        if (source == null || module == null) return;
+        try {
+            var parsed = await Task.Run(() => SaveParser.Read(source,module));
+            if (source == path && !busy)
+                fileName.Text = $"{parsed.Player} · {parsed.Native!.CampaignDate} {parsed.Native.CampaignTime} · Native";
+        } catch (Exception e) { if (!busy) status.Text = PlayerMessages.Import(e); }
     }
 
     async void Submit()
@@ -245,10 +273,31 @@ sealed class ImportWindow : Window
         fields.IsEnabled = false;
         status.Text = "Reading save…";
         try {
-            var result = await Task.Run(() => Journal.Import(profile, campaign, path, native, parentId, newCampaign, reprocess));
+            var local = new LocalFiles(profile);
+            var prefs = local.Load(out _);
+            bool backupFailed = false;
+            var result = await Task.Run(async () => {
+                using var captured = await Capture.Take(local,path,native,CancellationToken.None);
+                using var db = new HistoryStore(profile);
+                var added = db.Import(campaign,captured.Save,captured.Hash,parentId,!newCampaign && parentId == null && !reprocess,newCampaign,reprocess);
+                if (prefs.Backups) {
+                    try {
+                        new BackupShelf(local,prefs).CheckFolder(new BackupShelf(local,prefs).Folder,Path.GetDirectoryName(path));
+                        var info = db.Get(added.SnapshotId).Info;
+                        BackupShelf.Archive(local,prefs,captured,info,db.Campaigns().Single(c => c.Campaign == campaign).Id,
+                            Path.GetFileName(path),CampaignHistory.Lineage(db.Snapshots(campaign),info.Id)[0]);
+                    } catch (Exception e) { backupFailed = true; local.Log("Backup",e); }
+                }
+                if (!backupFailed && local.Pending().Contains(path) && LocalFiles.Hash(path) == captured.Hash &&
+                    Path.GetFileNameWithoutExtension(path)[5..] == captured.Hash) File.Delete(path);
+                return added;
+            });
+            if (backupFailed) await Dialogs.Message(this,"Backup unavailable",
+                "Your history is recorded. The recovery copy could not be verified. Check the backup folder and import this save again.");
             busy = false;
             Close(result);
         } catch (Exception e) {
+            new LocalFiles(profile).Log("Import",e);
             status.Text = PlayerMessages.Import(e);
         } finally {
             busy = false;

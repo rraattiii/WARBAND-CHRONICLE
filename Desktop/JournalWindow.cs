@@ -38,9 +38,13 @@ sealed partial class JournalWindow : Window
     public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false)
     {
         this.profile = profile;
+        local = new(profile);
+        options = local.Load(out damagedSettings);
         startInRegister = settlements;
         if (settlements || openAtlas) tab = 4;
-        Closed += (_, _) => { closed = true; ReleaseAtlas(); };
+        Closed += (_, _) => { closed = true; tray?.Dispose(); ReleaseAtlas(); };
+        Closing += OnClosing;
+        Icon = Crest();
         Title = "Warband Chronicle";
         Width = 1366;
         Height = 768;
@@ -66,7 +70,7 @@ sealed partial class JournalWindow : Window
             sections.Add(button);
         }
         footer.Children.Add(nav);
-        footer.Children.Add(MetalKey("Credits", async () => await Dialogs.Credits(this)));
+        footer.Children.Add(MetalKey("Menu", Menu));
         frame.Place(footer, row: 2);
 
         earlier = Step("‹ Earlier save", -1);
@@ -96,7 +100,8 @@ sealed partial class JournalWindow : Window
                 Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling - 18);
                 Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 48);
             }
-            await Load(null);
+            await Restore();
+            if (!closed) await RestartRecording();
             if (openAtlas) await OpenAtlas(null);
         };
     }
@@ -212,7 +217,8 @@ sealed partial class JournalWindow : Window
             journal = data;
             ShowJournal(position);
         } catch (Exception e) {
-            await Dialogs.Message(this, "Campaign history", PlayerMessages.History(e));
+            local.Log("History",e);
+            if (!closed) await Dialogs.Message(this, "Campaign history", PlayerMessages.History(e));
         } finally {
             frame.IsEnabled = true;
         }
@@ -232,10 +238,12 @@ sealed partial class JournalWindow : Window
         if (result != null) await Load(journal.Label, result.Id);
     }
 
-    async void Import()
+    void Import() => ImportFile(null);
+
+    async void ImportFile(string? candidate)
     {
         if (journal == null) return;
-        var result = await new ImportWindow(profile, journal).ShowDialog<ImportResult?>(this);
+        var result = await new ImportWindow(profile, journal, candidate).ShowDialog<ImportResult?>(this);
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
         else if (result.CharacterUpdated == true || result.NoblesUpdated == true || result.RealmUpdated == true || result.SettlementsUpdated == true || result.StoresUpdated == true) {

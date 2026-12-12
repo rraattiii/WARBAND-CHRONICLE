@@ -16,7 +16,7 @@ record Journal(string? Label, List<CampaignInfo> Campaigns, List<SnapshotInfo> R
     public static Journal Read(string? profile, string? label = null, long? tip = null)
     {
         using var store = new HistoryStore(profile);
-        var campaigns = store.Campaigns();
+        var campaigns = store.Campaigns().Where(c => !store.Archived(c.Campaign)).ToList();
         if (label == null && campaigns.Count == 1)
             label = campaigns[0].Campaign;
         if (label == null)

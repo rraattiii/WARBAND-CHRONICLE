@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <ApplicationIcon>Assets/crest.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -15,7 +16,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <!-- Exclude the transitive build statistics task. -->
     <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" PrivateAssets="all" ExcludeAssets="all" />
-    <AvaloniaResource Include="Assets/*.ttf;Assets/*.jpg;Assets/*.svg" />
+    <AvaloniaResource Include="Assets/*.ttf;Assets/*.jpg;Assets/*.svg;Assets/*.ico" />
     <None Update="Assets/OFL.txt;Assets/SOURCES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
