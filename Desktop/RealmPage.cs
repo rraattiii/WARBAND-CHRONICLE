@@ -59,8 +59,8 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         } catch (Exception e) {
             if (version != request) return;
             Header();
-            Body.Children.Add(Text(e.Message, 18, Wine));
-            Body.Children.Add(Link(Text("Retry", 19, Blue, true), "Retry", () => Open(section)));
+            Body.Children.Add(Text(PlayerMessages.History(e), 18, Wine));
+            Body.Children.Add(Link(Text("Try again", 19, Blue, true), "Try again", () => Open(section)));
         }
     }
 

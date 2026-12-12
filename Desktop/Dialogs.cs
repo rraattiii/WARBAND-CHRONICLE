@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -63,7 +64,7 @@ static class Dialogs
             items.Children.Add(b);
         }
         items.Children.Add(DoubleRule());
-        var cancel = ActionButton("Return", () => window.Close());
+        var cancel = ActionButton("Cancel", () => window.Close());
         cancel.Margin = new Thickness(0, 14, 0, 0);
         items.Children.Add(cancel);
         Setup(window, title, items, Math.Clamp(139 + items.Children.Count * 29, 270, 480));
@@ -72,7 +73,7 @@ static class Dialogs
 
     public static Window CampaignPicker(List<CampaignInfo> options) =>
         Choose("Choose a campaign", options,
-            c => $"{c.Campaign}    ·    {c.SnapshotCount} {(c.SnapshotCount == 1 ? "save" : "saves")}");
+            c => $"{c.Campaign}    ·    {Count(c.SnapshotCount, "save")}");
     public static Task<CampaignInfo?> SelectCampaign(Window owner, List<CampaignInfo> options) =>
         CampaignPicker(options).ShowDialog<CampaignInfo?>(owner);
 
@@ -80,13 +81,13 @@ static class Dialogs
         Choose("Choose a timeline", tips, Entry.Choice).ShowDialog<SnapshotInfo?>(owner);
 
     public static Task<SnapshotInfo?> SelectParent(Window owner, List<SnapshotInfo> rows) =>
-        Choose("Continue from a save", rows.AsEnumerable().Reverse(), Entry.Choice).ShowDialog<SnapshotInfo?>(owner);
+        Choose("Choose the previous save", rows.AsEnumerable().Reverse(), Entry.Choice).ShowDialog<SnapshotInfo?>(owner);
 
     public static async Task Credits(Window owner)
     {
         var window = new Window();
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(Text("Warband Chronicle is an unofficial, offline companion. Optional local title artwork belongs to its respective rights holders.", 19));
+        body.Children.Add(Text("Warband Chronicle is an unofficial companion for offline use. Any custom title art belongs to its owners.", 19));
         foreach (var file in new[] { "SOURCES.md", "OFL.txt" }) {
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", file);
             string credit = File.Exists(path) ? await File.ReadAllTextAsync(path) : $"{file} is missing.";
@@ -103,11 +104,11 @@ sealed class ImportWindow : Window
     readonly Journal journal;
     readonly StackPanel fields = new() { Spacing = 10 };
     readonly RadioButton create = new(), append = new(), branch = new(), restore = new();
-    readonly TextBlock parentChoice = Text("Choose the preceding save  ▾", 18, Blue, true);
-    readonly TextBox label = new() { PlaceholderText = "New campaign label", Classes = { "parchment" } };
+    readonly TextBlock parentChoice = Text("Choose the previous save  ▾", 18, Blue, true);
+    readonly TextBox label = new() { PlaceholderText = "Campaign name", Classes = { "parchment" } };
     readonly Task<WarbandFolders> discovery = Task.Run(WarbandFolders.Discover);
     readonly TextBlock fileName = Text("Choose a .sav file", 18);
-    readonly TextBlock folderName = Text("Choose the game’s Modules / Native folder", 18);
+    readonly TextBlock folderName = Text("Choose Modules / Native in your game folder", 18);
     readonly TextBlock status = Text("", 17, Wine);
     SnapshotInfo? parent;
     string? path, native;
@@ -120,8 +121,8 @@ sealed class ImportWindow : Window
         fields.Children.Add(Picker("Select save", fileName, PickFile));
         fields.Children.Add(Picker("Native folder", folderName, PickFolder));
         fields.Children.Add(DoubleRule());
-        fields.Children.Add(Caps("Save destination"));
-        var parentButton = Link(parentChoice, "Choose the preceding save", async () => {
+        fields.Children.Add(Caps("Add to campaign"));
+        var parentButton = Link(parentChoice, "Choose the previous save", async () => {
             var choice = await Dialogs.SelectParent(this, journal.Rows);
             if (choice == null) return;
             parent = choice;
@@ -146,11 +147,11 @@ sealed class ImportWindow : Window
             fields.Children.Add(radio);
         }
         if (journal.Label != null) {
-            Option(append, $"Continue campaign “{journal.Label}”");
-            Option(branch, "Start a new timeline");
-            Option(restore, "Restore missing details for an exact match only");
+            Option(append, $"Continue “{journal.Label}”");
+            Option(branch, "Start a new timeline in this campaign");
+            Option(restore, "Restore missing details from the original save");
         }
-        Option(create, "Begin a new campaign");
+        Option(create, "Add a new campaign");
         fields.Children.Add(parentButton);
         fields.Children.Add(label);
         (journal.Label == null ? create : append).IsChecked = true;
@@ -164,7 +165,7 @@ sealed class ImportWindow : Window
         Opened += async (_, _) => {
             var folders = await discovery;
             if (path == null && folders.Saves != null)
-                fileName.Text = "Native saves found. Choose a save.";
+                fileName.Text = "Native save folder found. Choose a save.";
             if (native == null && folders.Module != null)
                 SetModule(folders.Module, detected: true);
         };
@@ -183,7 +184,7 @@ sealed class ImportWindow : Window
     void SetModule(string directory, bool detected)
     {
         native = directory;
-        folderName.Text = detected ? "Native found automatically" : directory;
+        folderName.Text = detected ? "Native game files found" : directory;
         ToolTip.SetTip(folderName, directory);
     }
 
@@ -208,7 +209,7 @@ sealed class ImportWindow : Window
                 path = file;
                 fileName.Text = Path.GetFileName(path);
             }
-        } catch (Exception e) { status.Text = e.Message; }
+        } catch (Exception) { status.Text = "Couldn’t open the save picker. Try again."; }
     }
 
     async void PickFolder()
@@ -216,40 +217,39 @@ sealed class ImportWindow : Window
         try {
             using var start = await StartingFolder(native);
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
-                Title = "Select the installed Modules / Native folder", AllowMultiple = false, SuggestedStartLocation = start
+                Title = "Choose the game’s Modules / Native folder", AllowMultiple = false, SuggestedStartLocation = start
             });
             if (folders.FirstOrDefault()?.TryGetLocalPath() is string dir) {
                 SetModule(dir, detected: false);
             }
-        } catch (Exception e) { status.Text = e.Message; }
+        } catch (Exception) { status.Text = "Couldn’t open the folder picker. Try again."; }
     }
 
     async void Submit()
     {
         if (busy) return;
         if (path == null || native == null) {
-            status.Text = "Select a save file and its Native module folder.";
+            status.Text = path == null ? "Choose a save first." : "Choose the game’s Modules / Native folder.";
             return;
         }
         bool newCampaign = create.IsChecked == true, continuing = append.IsChecked == true;
         bool reprocess = restore.IsChecked == true;
         if (continuing && parent == null) {
-            status.Text = "Choose the actual parent save, or start a separate timeline.";
+            status.Text = "Choose the save you continued from, or start a new timeline.";
             return;
         }
         string campaign = newCampaign ? label.Text?.Trim() ?? "" : journal.Label!;
-        if (campaign.Length == 0) { status.Text = "Enter a campaign label."; return; }
+        if (campaign.Length == 0) { status.Text = "Give this campaign a name."; return; }
         long? parentId = continuing ? parent!.Id : null;
         busy = true;
         fields.IsEnabled = false;
-        status.Text = "Reading the save…";
+        status.Text = "Reading save…";
         try {
             var result = await Task.Run(() => Journal.Import(profile, campaign, path, native, parentId, newCampaign, reprocess));
             busy = false;
             Close(result);
         } catch (Exception e) {
-            status.Text = e is EndOfStreamException ? "The save is incomplete. Choose another file." :
-                e.Message.Contains("predates") ? "This save is older than the selected parent. Choose another parent or a new timeline." : e.Message;
+            status.Text = PlayerMessages.Import(e);
         } finally {
             busy = false;
             fields.IsEnabled = true;

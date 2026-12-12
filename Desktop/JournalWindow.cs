@@ -200,7 +200,7 @@ sealed partial class JournalWindow : Window
             journal = data;
             ShowJournal(position);
         } catch (Exception e) {
-            await Dialogs.Message(this, "Cannot open history", e.Message);
+            await Dialogs.Message(this, "Campaign history", PlayerMessages.History(e));
         } finally {
             frame.IsEnabled = true;
         }
@@ -230,9 +230,9 @@ sealed partial class JournalWindow : Window
             if (journal.Label == result.Campaign && journal.Entries.Length > 0)
                 await Load(journal.Label, journal.Entries[^1].Info.Id, index);
             await Dialogs.Message(this, "Details restored",
-                $"Filled missing details for entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
+                $"Restored missing details for save #{result.SnapshotId} in “{result.Campaign}”.");
         }
-        else await Dialogs.Message(this, "Already recorded", $"This save is already entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
+        else await Dialogs.Message(this, "Already in the journal", $"“{result.Campaign}” already includes this save (#{result.SnapshotId}).");
     }
 
     void ShowJournal(int? position = null)
@@ -256,8 +256,8 @@ sealed partial class JournalWindow : Window
             left.Place(open, row: 2);
             var intro = new StackPanel();
             intro.Children.Add(Heading("Warband Chronicle", titleSize));
-            intro.Children.Add(Text(first ? "Choose Import Save and select a Native save. Chronicle looks for the game files automatically. Your history stays on this computer." :
-                "Choose a recorded journey to read its history. Each timeline follows only the saves linked to it."));
+            intro.Children.Add(Text(first ? "Choose a Native save to begin your journal. Chronicle looks for the game files and keeps your records on this computer." :
+                chooseBranch ? "Choose a timeline to follow one course of the campaign." : "Choose a campaign to open its journal."));
             article.Content = intro;
             return;
         }

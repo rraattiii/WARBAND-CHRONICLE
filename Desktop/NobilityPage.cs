@@ -79,8 +79,8 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
     {
         if (version != request) return;
         Body.Children.Clear();
-        Body.Children.Add(Text(error.Message, 19, Wine));
-        Body.Children.Add(Link(Text("Retry", 19, Blue, true), "Retry", () => Ready = Load(snapshot, ++request)));
+        Body.Children.Add(Text(PlayerMessages.History(error), 19, Wine));
+        Body.Children.Add(Link(Text("Try again", 19, Blue, true), "Try again", () => Ready = Load(snapshot, ++request)));
     }
 
     void Draw()

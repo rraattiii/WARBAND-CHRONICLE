@@ -5,6 +5,7 @@
 #:project ../Core/Chronicle.Core.csproj
 #:include ../Desktop/Journal.cs
 #:include ../Desktop/JournalText.cs
+#:include ../Desktop/PlayerMessages.cs
 
 using System.Globalization;
 using WarbandChronicle;
@@ -85,4 +86,11 @@ Equal(Politics(war with { Text = "An older record." }), "An older record.");
 Equal(Read(later with { Character = null }).Summary(), "We have only a partial record for comparison.");
 Equal(new Entry(later, first with { Politics = null }).Summary(), "We have only a partial record for comparison.");
 Equal(Read(later).Summary(), "Nothing of note in the ledger since our last entry.");
+Equal(PlayerMessages.Import(new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.")),
+    "This file doesn’t match a save in this campaign. Choose the original file.");
+Equal(PlayerMessages.Import(new ArgumentException("Save predates its parent. Use an earlier --after ID or --root.")),
+    "This save is older. Choose an earlier save to continue from, or start a new timeline.");
+Equal(PlayerMessages.Import(new EndOfStreamException()), "This save is incomplete. Choose another file.");
+Equal(PlayerMessages.History(new InvalidDataException("Unsupported history database version. No changes made.")),
+    "This version of Chronicle can’t open that history. The records are unchanged.");
 Console.WriteLine($"Journal wording and formatting passed {checks} checks.");
