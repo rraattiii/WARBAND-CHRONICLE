@@ -1,11 +1,17 @@
 sealed class CampaignHistory(HistoryStore store)
 {
     // Follow the chosen chain, never the next save in import order or a sibling branch.
-    private static List<long> Lineage(List<SnapshotInfo> rows, long? tip)
+    public static IEnumerable<SnapshotInfo> Tips(List<SnapshotInfo> rows)
+    {
+        var parents = rows.Select(s => s.ParentId).OfType<long>().ToHashSet();
+        return rows.Where(s => !parents.Contains(s.Id));
+    }
+
+    public static List<long> Lineage(List<SnapshotInfo> rows, long? tip)
     {
         var parents = rows.ToDictionary(s => s.Id, s => s.ParentId);
         if (tip is null) {
-            var branches = parents.Keys.Except(parents.Values.OfType<long>()).ToArray();
+            var branches = Tips(rows).Select(s => s.Id).ToArray();
             if (branches.Length != 1)
                 throw new ArgumentException($"Choose --tip ID. Available branch tips: {string.Join(", ", branches)}.");
             tip = branches[0];

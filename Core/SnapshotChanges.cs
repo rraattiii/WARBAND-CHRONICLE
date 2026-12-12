@@ -1,6 +1,16 @@
+record QuantityChange(long Before, long After)
+{
+    public long Delta => After - Before;
+}
+record StackChange(int TroopId, string Id, string Name, bool IsPrisoner,
+                   QuantityChange Count, QuantityChange Wounded);
+record QuestStatus(string State, int Progression, string? Objective);
+record QuestChange(int QuestId, string Id, string Title, string? Transition,
+                   QuestStatus Before, QuestStatus After);
+
 static class SnapshotChanges
 {
-    private static object Change(long before, long after) => new { before, after, delta = after - before };
+    private static QuantityChange Change(long before, long after) => new(before, after);
     private static object FloatChange(float before, float after) => new { before, after, delta = after - before };
 
     public static object Between(Snapshot previous, Snapshot current, string relation)
@@ -34,7 +44,7 @@ static class SnapshotChanges
         };
     }
 
-    private static IEnumerable<object> Roster(TroopStack[] previous, TroopStack[] current)
+    public static IEnumerable<StackChange> Roster(TroopStack[] previous, TroopStack[] current)
     {
         // A troop type can appear multiple times, including on both sides of the roster.
         static Dictionary<(int TroopId, string Id, bool IsPrisoner), (string Name, long Count, long Wounded)>
@@ -49,14 +59,12 @@ static class SnapshotChanges
             var b = after.GetValueOrDefault(key);
             if (a.Count == b.Count && a.Wounded == b.Wounded)
                 continue;
-            yield return new {
-                key.TroopId, key.Id, name = b.Name ?? a.Name, key.IsPrisoner,
-                count = Change(a.Count, b.Count), wounded = Change(a.Wounded, b.Wounded)
-            };
+            yield return new StackChange(key.TroopId, key.Id, b.Name ?? a.Name, key.IsPrisoner,
+                Change(a.Count, b.Count), Change(a.Wounded, b.Wounded));
         }
     }
 
-    private static IEnumerable<object> Quests(Quest[] previous, Quest[] current, bool forward)
+    public static IEnumerable<QuestChange> Quests(Quest[] previous, Quest[] current, bool forward)
     {
         if (previous.Length != current.Length)
             throw new InvalidDataException("Cannot compare different Native quest tables.");
@@ -75,11 +83,9 @@ static class SnapshotChanges
                 "completedSuccessfully" or "failed" => b.State,
                 _ => null
             } : null;
-            yield return new {
-                b.QuestId, b.Id, b.Title, transition,
-                before = new { a.State, a.Progression, a.Objective },
-                after = new { b.State, b.Progression, b.Objective }
-            };
+            yield return new QuestChange(b.QuestId, b.Id, b.Title, transition,
+                new QuestStatus(a.State, a.Progression, a.Objective),
+                new QuestStatus(b.State, b.Progression, b.Objective));
         }
     }
 }

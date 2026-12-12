@@ -7,6 +7,8 @@ record SnapshotInfo(long Id, string Campaign, long? ParentId, string Sha256, str
                     long PartyLimit, long MemberCount, long PrisonerCount, long WeeklyWages, float Morale);
 
 record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates);
+record CampaignInfo(long Id, string Campaign, long SnapshotCount);
+record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256);
 
 sealed class HistoryStore : IDisposable
 {
@@ -90,7 +92,8 @@ sealed class HistoryStore : IDisposable
         tx.Commit();
     }
 
-    public object Import(string label, ParsedSave save, string sha256, long? parent, bool root)
+    public ImportResult Import(string label, ParsedSave save, string sha256, long? parent, bool root,
+                               bool newCampaign = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         var state = save.Native ?? throw new InvalidDataException("Import requires a complete Native save.");
@@ -99,6 +102,8 @@ sealed class HistoryStore : IDisposable
         using var create = Command("INSERT INTO campaigns(label) VALUES ($label) ON CONFLICT(label) DO NOTHING", tx);
         create.Parameters.AddWithValue("$label", label);
         bool first = create.ExecuteNonQuery() == 1;
+        if (newCampaign && !first)
+            throw new ArgumentException("That campaign label already exists. Choose a different label.");
 
         using var lookup = Command("SELECT id FROM campaigns WHERE label = $label", tx);
         lookup.Parameters.AddWithValue("$label", label);
@@ -109,7 +114,7 @@ sealed class HistoryStore : IDisposable
         duplicate.Parameters.AddWithValue("$hash", sha256);
         if (duplicate.ExecuteScalar() is long existing) {
             tx.Commit();
-            return new { imported = false, snapshotId = existing, campaign = label, sha256 };
+            return new ImportResult(false, existing, label, null, sha256);
         }
 
         // An explicit parent is the only evidence of ancestry. A paused clock can repeat.
@@ -159,10 +164,10 @@ sealed class HistoryStore : IDisposable
         Bind("$quests", JsonSerializer.Serialize(state.QuestStates, Storage));
         long id = (long)insert.ExecuteScalar()!;
         tx.Commit();
-        return new { imported = true, snapshotId = id, campaign = label, parentId = parent, sha256 };
+        return new ImportResult(true, id, label, parent, sha256);
     }
 
-    public object Campaigns()
+    public List<CampaignInfo> Campaigns()
     {
         using var cmd = Command("""
             SELECT c.id, c.label, count(*)
@@ -170,9 +175,9 @@ sealed class HistoryStore : IDisposable
             GROUP BY c.id ORDER BY c.id
             """);
         using var rows = cmd.ExecuteReader();
-        var campaigns = new List<object>();
+        var campaigns = new List<CampaignInfo>();
         while (rows.Read())
-            campaigns.Add(new { id = rows.GetInt64(0), campaign = rows.GetString(1), snapshotCount = rows.GetInt64(2) });
+            campaigns.Add(new CampaignInfo(rows.GetInt64(0), rows.GetString(1), rows.GetInt64(2)));
         return campaigns;
     }
 
