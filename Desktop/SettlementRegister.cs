@@ -44,18 +44,31 @@ static class SettlementText
             string line = gained == 0 ? $"We no longer hold {Count(lost, "fief")}." :
                 lost == 0 ? $"We hold {Count(gained, "new fief")}." :
                 $"We hold {Count(gained, "new fief")} and have lost {Count(lost, "fief")}.";
-            return ("Our fiefs", line);
+            return (lost == 0 ? $"{Digits(gained)} new fiefs" : "Our fiefs", line);
         }
         var first = changes.OrderByDescending(c => c.From == "trp_player" || c.To == "trp_player")
-            .ThenByDescending(c => c.Kind != "Village" && c.Kingdom != null).First();
-        if (first.To == "trp_player") return ("A new fief", $"We now hold {first.Name}.");
-        if (first.From == "trp_player") return ("A fief lost", $"We no longer hold {first.Name}.");
+            .ThenByDescending(c => c.Kingdom != null)
+            .ThenByDescending(c => c.Kind == "Town").ThenByDescending(c => c.Kind == "Castle").First();
+        if (first.To == "trp_player") return ($"We now hold {first.Name}", $"We now hold {first.Name}.");
+        if (first.From == "trp_player") return ($"We no longer hold {first.Name}", $"We no longer hold {first.Name}.");
         if (first.Kingdom != null) {
             string control = first.Kingdom.StartsWith("Kingdom of ", StringComparison.Ordinal)
                 ? "the " + first.Kingdom : first.Kingdom;
-            return ("A change of rule", $"{first.Name} is now under the rule of {control}.");
+            var towns = changes.Where(c => c.Kind == "Town" && c.Kingdom != null).ToArray();
+            string title = towns.Length switch {
+                0 => $"{first.Name} changed kingdoms",
+                1 => $"{towns[0].Name} changed kingdoms",
+                2 => $"{towns[0].Name} and {towns[1].Name} changed kingdoms",
+                _ => $"New rule in {towns[0].Name} and {Digits(towns.Length - 1)} other towns"
+            };
+            int total = changes.Count(c => c.Kingdom != null);
+            string news = total == 1 ? $"{first.Name} is now under the rule of {control}." :
+                $"{Count(total, "settlement")} changed kingdoms. {first.Name} is now under the rule of {control}.";
+            return (title, news);
         }
-        return ("A change of hands", first.To != null ? $"{first.Holder} now holds {first.Name}."
+        var headline = first.To != null ? $"A new holder for {first.Name}" :
+            first.Holder == "Unassigned" ? $"{first.Name} is unassigned" : $"The holder of {first.Name}";
+        return (headline, first.To != null ? $"{first.Holder} now holds {first.Name}."
             : first.Holder == "Unassigned" ? $"{first.Name} is now unassigned."
             : $"{first.Name} has no confirmed holder.");
     }

@@ -120,6 +120,16 @@ var transfers = Transfer.Between([elm, oak], [taken, owned]);
 var old = first with { Transfers = [] };
 Entry With(Transfer[] items) => new(later with { Transfers = items }, old);
 Equal(With(transfers).Summary(), "We now hold Elm.");
+Equal(With(transfers).Heading, "We now hold Elm");
+Equal(With(Transfer.Between([oak], [taken])).Heading, "Oak changed kingdoms");
+Equal(With(Transfer.Between([oak], [oak with { Lord = -1, OwnerCode = null, OwnerName = null }])).Heading,
+    "Oak is unassigned");
+Equal(With(Transfer.Between([oak], [oak with { Lord = 7, OwnerCode = "trp_birch", OwnerName = "Lady Birch" }])).Heading,
+    "A new holder for Oak");
+Equal(Transfer.Between([oak], [oak with { Kingdom = "New name" }]).Length.ToString(), "0");
+var towns = new[] { oak, oak with { Code = "p_town_2", Name = "Ash" }, oak with { Code = "p_town_3", Name = "Lime" } };
+Equal(With(Transfer.Between(towns, towns.Select(t => t with { FactionId = 3, Kingdom = "South" }))).Heading,
+    "New rule in Oak and 2 other towns");
 Equal(With(Transfer.Between([owned], [elm])).Summary(), "We no longer hold Elm.");
 Equal(With(Transfer.Between([oak], [taken])).Summary(), "Oak is now under the rule of South.");
 Equal(With(Transfer.Between([oak with { Lord = -1, OwnerName = null, OwnerCode = null }], [oak])).Summary(),

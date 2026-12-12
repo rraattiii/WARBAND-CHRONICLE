@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Threading;
+using Avalonia.Controls.Primitives;
 using static WarbandChronicle.Ink;
 using static WarbandChronicle.JournalText;
 
@@ -26,7 +26,7 @@ sealed partial class JournalWindow : Window
     readonly StackPanel footer = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Border turnPage = new() { BorderBrush = Hairline, BorderThickness = new Thickness(0,1,0,0) };
-    readonly List<Button> buttons = [];
+    EntryList? contents;
     readonly List<Button> sections = [];
     Journal? journal;
     RealmPage? realm;
@@ -248,8 +248,7 @@ sealed partial class JournalWindow : Window
         if (journal == null) return;
         realm = null;
         left.Children.Clear();
-        var list = new StackPanel();
-        buttons.Clear();
+        contents = null;
         var entries = journal.Entries;
         var empty = entries.Length == 0;
         nav.IsVisible = !empty;
@@ -298,10 +297,8 @@ sealed partial class JournalWindow : Window
         date.TextAlignment = TextAlignment.Center;
         date.Margin = new Thickness(0, 10, 0, 8);
         left.Place(date, row: 1);
-        // Leave the projecting edge of the wax seal inside the scrollable clip.
-        var scroll = Scroll(list);
-        scroll.Margin = new Thickness(-12, 0, 0, 8);
-        left.Place(scroll, row: 2);
+        contents = new EntryList(entries, Select);
+        left.Place(contents, row: 2);
         stats = Text("", 19);
         stats.Margin = new Thickness(0, 11, 0, 0);
         stats.TextAlignment = TextAlignment.Center;
@@ -309,31 +306,90 @@ sealed partial class JournalWindow : Window
         end.Children.Add(DoubleRule());
         end.Children.Add(stats);
         left.Place(end, row: 3);
-        for (int n = 0; n < entries.Length; n++) {
-            int item = n;
-            var b = Link(new StackPanel(), entries[n].Info.CampaignTime + " " + entries[n].Heading, () => Select(item));
-            b.HorizontalAlignment = HorizontalAlignment.Stretch;
-            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            b.Classes.Add("choice");
-            buttons.Add(b);
-            list.Children.Add(b);
-        }
-        var lastLine = Rule();
-        lastLine.Margin = new Thickness(12, 0, 0, 0);
-        list.Children.Add(lastLine);
         Select(position ?? entries.Length - 1);
+    }
+
+    // Use a whole number of entries, even after resizing. A long ancestry only
+    // needs controls for the visible page. The scrollbar moves in records.
+    sealed class EntryList : Grid
+    {
+        readonly StackPanel rows = new();
+        readonly ScrollBar bar = new() { Orientation = Orientation.Vertical, SmallChange = 1 };
+        readonly Entry[] path;
+        readonly Action<int> select;
+        readonly bool dates;
+        int visible, top = -1, current;
+
+        internal EntryList(Entry[] path, Action<int> select)
+        {
+            this.path = path;
+            this.select = select;
+            dates = path[0].Info.CampaignDate != path[^1].Info.CampaignDate;
+            Margin = new Thickness(-12, 0, 0, 8);
+            ColumnDefinitions = new ColumnDefinitions("*,Auto");
+            this.Place(rows);
+            this.Place(bar, 1);
+            bar.ValueChanged += (_, _) => Display((int)Math.Round(bar.Value));
+            PointerWheelChanged += (_, e) => {
+                if (!bar.IsVisible || e.Delta.Y == 0) return;
+                bar.Value -= Math.Sign(e.Delta.Y);
+                e.Handled = true;
+            };
+            SizeChanged += (_, e) => {
+                int count = Math.Max(1, (int)((e.NewSize.Height - 2) / 87));
+                if (count == visible) return;
+                visible = count;
+                bar.IsVisible = path.Length > count;
+                bar.Maximum = Math.Max(0, path.Length - count);
+                bar.ViewportSize = bar.LargeChange = count;
+                Reveal(current);
+            };
+        }
+
+        internal void Reveal(int index)
+        {
+            current = index;
+            if (visible == 0) return;
+            bar.Value = Math.Clamp(top, Math.Max(0, index - visible + 1), Math.Min(index, (int)bar.Maximum));
+            Display((int)bar.Value, true);
+        }
+
+        void Display(int start, bool refresh = false)
+        {
+            if (visible == 0 || (top == start && !refresh)) return;
+            top = start;
+            rows.Children.Clear();
+            for (int i = top; i < Math.Min(top + visible, path.Length); i++) {
+                int item = i;
+                var entry = path[i];
+                string name = $"{Entry.Date(entry.Info)}  {entry.Info.CampaignTime}   {entry.Heading}";
+                var b = Link(EntryLabel(entry, i == current, dates), name, () => select(item));
+                b.HorizontalAlignment = b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                b.Classes.Add("choice");
+                ToolTip.SetTip(b, name);
+                rows.Children.Add(b);
+            }
+            var rule = Rule();
+            rule.Margin = new Thickness(12, 0, 0, 0);
+            rows.Children.Add(rule);
+        }
     }
 
     static Control EntryLabel(Entry entry, bool active, bool dates)
     {
         var row = Ink.Grid();
-        var panel = new StackPanel { Margin = new Thickness(40, 11, 3, 11) };
+        var panel = new StackPanel { Margin = new Thickness(38, 5, 4, 5) };
         var selected = Brush.Parse("#6E1A10");
         var clock = Caps((dates ? Entry.Date(entry.Info) + "   " : "") + entry.Info.CampaignTime,
             active ? selected : Wine, 16, 1);
         clock.FontFeatures = [FontFeature.Parse("lnum")];
+        clock.MaxLines = 1;
+        clock.TextTrimming = TextTrimming.CharacterEllipsis;
         panel.Children.Add(clock);
-        panel.Children.Add(Text(entry.Heading, 21, active ? selected : Blue, true, 26.5));
+        var title = Text(entry.Heading, 21, active ? selected : Blue, true, 26);
+        title.MaxLines = 2;
+        title.TextTrimming = TextTrimming.CharacterEllipsis;
+        panel.Children.Add(title);
         var rule = new Border { Margin = new Thickness(12, 0, 0, 0), Child = panel,
             BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = Hairline };
         row.Place(rule);
@@ -357,15 +413,10 @@ sealed partial class JournalWindow : Window
         ToolTip.SetTip(player, s.Player);
         date.Text = Entry.Date(s);
         stats.Text = $"Level {Digits(s.Level)}   ·   {Digits(s.Experience)} XP\nHealth   {Decimal(s.Health)} / {Digits(s.MaxHealth)}";
-        bool dates = journal.Entries[0].Info.CampaignDate != journal.Entries[^1].Info.CampaignDate;
-        for (int i = 0; i < buttons.Count; i++) {
-            buttons[i].Content = EntryLabel(journal.Entries[i], i == selected, dates);
-        }
-        var button = buttons[index];
-        Dispatcher.UIThread.Post(() => button.BringIntoView(), DispatcherPriority.Loaded);
+        contents?.Reveal(index);
         earlier.IsEnabled = index > 0;
-        later.IsEnabled = index < buttons.Count - 1;
-        counter.Text = $"Save {Digits(index + 1)} of {Digits(buttons.Count)}";
+        later.IsEnabled = index < journal.Entries.Length - 1;
+        counter.Text = $"Save {Digits(index + 1)} of {Digits(journal.Entries.Length)}";
         RenderPage();
     }
 
