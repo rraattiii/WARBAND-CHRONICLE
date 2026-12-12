@@ -15,6 +15,9 @@ static class SaveParser
     {
         // Keep the same read-only handle open for the fingerprint and the entire parse.
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        // Bound work before hashing or allocating any variable-length records.
+        if (stream.Length > 128L * 1024 * 1024)
+            throw new InvalidDataException("Save exceeds the 128 MiB read limit.");
         sha256 = hash ? Convert.ToHexString(SHA256.HashData(stream)) : "";
         stream.Position = 0;
         using var reader = new SaveReader(stream);

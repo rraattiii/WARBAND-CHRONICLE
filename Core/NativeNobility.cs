@@ -38,7 +38,7 @@ sealed partial class NativeReader
 
     GarrisonStack[]? ReadPartyMembers(int runtime, string name, Troop[] troops, bool center)
     {
-        int count = reader.Count("party stack", 16);
+        int count = StackCount("party stack");
         GarrisonStack[]? roster = center ? new GarrisonStack[count] : null;
         for (int j = 0; j < count; j++) {
             int troop = reader.ReadInt32(), quantity = reader.ReadInt32();

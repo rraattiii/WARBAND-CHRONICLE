@@ -24,6 +24,10 @@ static class PlayerMessages
             => "This save is older. Choose an earlier save to continue from, or start a new timeline.",
         ArgumentException when error.Message.Contains("Parent snapshot", StringComparison.Ordinal)
             => "Choose a previous save from this campaign.",
+        InvalidDataException when error.Message.Contains("128 MiB", StringComparison.Ordinal)
+            => "This file is too large to open. Choose a Warband save up to 128 MiB.",
+        InvalidDataException when error.Message.EndsWith("in the main party.", StringComparison.Ordinal)
+            => "The party roster is incomplete or lists a hero more than once. Try another save.",
         EndOfStreamException => "This save is incomplete. Choose another file.",
         FileNotFoundException or DirectoryNotFoundException => "A file is missing. Check the save and the Native folder.",
         UnauthorizedAccessException => "Windows denied access. Check the save and folder permissions.",

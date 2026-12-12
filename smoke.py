@@ -189,6 +189,19 @@ with tempfile.TemporaryDirectory() as folder:
         return result
 
     try:
+        # Invalid hero stacks must leave no history behind. A later valid
+        # import must still work, including separate stacks of regulars.
+        for roster in (stacks[1:], [stacks[0], *stacks], [(0, 2, 0, 0), *stacks[1:]],
+                       [(0, 1, 0, 1), *stacks[1:]], [*stacks, (4, 1, 0, 1)]):
+            assert b'main party' in ingest(fixture(roster=roster), code=1)
+        assert not cli('campaigns')
+        start = full.index(pack('<i', len(stacks)) + b''.join(pack('<4i', *s) for s in stacks))
+        excessive = full[:start] + pack('<i', 65537) + bytes(65537 * 16) + full[start + 4:]
+        assert b'main party stack' in ingest(excessive, code=1)
+        with path.open('wb') as oversized:
+            oversized.truncate(128 * 1024 * 1024 + 1)
+        assert b'128 MiB' in cli('import', path, *args, '--campaign', 'Test', code=1)
+        assert not cli('campaigns')
         first = ingest(full)
         a = first['snapshotId']
         assert first['imported'] and not ingest(full)['imported']

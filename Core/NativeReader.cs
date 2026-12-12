@@ -226,9 +226,20 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
     }
 
+    // A stack is a troop type, not a soldier. Bound materialised rolls across
+    // all parties while allowing large quantities and over-capacity armies.
+    private int remainingStacks = 1_000_000;
+    private int StackCount(string field)
+    {
+        int count = reader.Count(field, 16, Math.Min(65_536, remainingStacks));
+        remainingStacks -= count;
+        return count;
+    }
+
     private TroopStack[] ReadStacks(Troop[] troops, string player)
     {
-        int count = reader.Count("main party stack", 16);
+        int count = StackCount("main party stack");
+        var heroes = new HashSet<int>();
         var stacks = new TroopStack[count];
         for (int i = 0; i < count; i++) {
             int id = reader.ReadInt32();
@@ -238,9 +249,13 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             if ((uint)id >= troops.Length || quantity < 0 || wounded < 0 || wounded > quantity)
                 throw new InvalidDataException($"Invalid main party stack at byte {reader.Position - 16}");
             var troop = troops[id];
+            if (troop.IsHero && (quantity != 1 || !heroes.Add(id) || (id == 0 && (flags & Prisoner) != 0)))
+                throw new InvalidDataException("Invalid or duplicate hero in the main party.");
             stacks[i] = new TroopStack(id, troop.Id, id == 0 ? player : troop.Name,
                 quantity, wounded, (flags & Prisoner) != 0);
         }
+        if (!heroes.Contains(0))
+            throw new InvalidDataException("Missing player in the main party.");
         return stacks;
     }
 
