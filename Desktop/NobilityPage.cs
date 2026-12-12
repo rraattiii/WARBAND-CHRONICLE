@@ -6,44 +6,6 @@ using static WarbandChronicle.Ink;
 
 namespace WarbandChronicle;
 
-sealed class RegisterFilter
-{
-    public static readonly string[] Options = ["All nobles", "Rulers", "Positive", "Neutral", "Negative",
-        "Changed", "Unknown", "Claimants", "Active", "Inactive"];
-    public string Search = "", Group = Options[0];
-    public int? Faction;
-    public int Sort;
-    public bool Descending;
-
-    public List<NobleRow> Apply(IEnumerable<NobleRow> rows)
-    {
-        string term = Search.Trim();
-        var matches = rows.Where(r =>
-            (Faction == null || Faction == r.Noble.FactionId) &&
-            (r.Noble.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-             r.Noble.Id.Contains(term, StringComparison.OrdinalIgnoreCase)) &&
-            Group switch {
-                "Rulers" => r.Noble.Ruler == true,
-                "Positive" => r.Noble.Relation > 0,
-                "Neutral" => r.Noble.Relation == 0,
-                "Negative" => r.Noble.Relation < 0,
-                "Changed" => r.Change is < 0 or > 0,
-                "Unknown" => r.Noble.Relation == null,
-                "Claimants" => r.Noble.Origin == "claimant",
-                "Active" => r.Noble.Active == true,
-                "Inactive" => r.Noble.Active == false,
-                _ => true
-            });
-        IComparable? Key(NobleRow row) => Sort switch {
-            1 => row.Noble.Faction, 2 => row.Noble.Relation, 3 => row.Change, 4 => row.Noble.Renown,
-            _ => row.Noble.Name
-        };
-        var known = matches.OrderBy(r => Key(r) == null);
-        return (Descending ? known.ThenByDescending(Key) : known.ThenBy(Key))
-            .ThenBy(r => r.Noble.Name).ThenBy(r => r.Noble.TroopId).ToList();
-    }
-}
-
 sealed partial class NobilityPage(Window owner, string? profile, Action scrollHome)
 {
     const int PageSize = 7;
@@ -128,6 +90,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         var tools = Grid("36*,28*,36*");
         var search = new TextBox { Classes = { "parchment" }, PlaceholderText = "Search by name",
             FontSize = 17, Padding = new Thickness(7, 3), Text = filter.Search, MinHeight = 32 };
+        ToolTip.SetTip(search, "Search by name or begin with trp_ for an internal identifier.");
         search.TextChanged += (_, _) => {
             if (filter.Search == search.Text) return;
             filter.Search = search.Text ?? "";

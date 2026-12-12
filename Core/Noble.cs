@@ -18,3 +18,10 @@ record Noble(int TroopId, string Id, string Name, string Origin, int? FactionId,
         return adjustment == null ? null : Math.Clamp(checked(raw.Value + adjustment.Value), -100, 100);
     }
 }
+
+record NobleRow(Noble Noble, long? Previous, int? PreviousFactionId)
+{
+    public long? Change => Noble.Relation - Previous;
+    public bool? FactionChanged => Noble.FactionId == null || PreviousFactionId == null
+        ? null : Noble.FactionId != PreviousFactionId;
+}

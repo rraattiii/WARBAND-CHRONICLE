@@ -1,12 +1,5 @@
 using Microsoft.Data.Sqlite;
 
-record NobleRow(Noble Noble, long? Previous, int? PreviousFactionId)
-{
-    public long? Change => Noble.Relation - Previous;
-    public bool? FactionChanged => Noble.FactionId == null || PreviousFactionId == null
-        ? null : Noble.FactionId != PreviousFactionId;
-}
-
 record NobleObservation(long SnapshotId, string Date, string Time, bool Recorded, string? Name,
                         long? Relation, int? FactionId, string? Faction, long? Change, bool? FactionChanged);
 
