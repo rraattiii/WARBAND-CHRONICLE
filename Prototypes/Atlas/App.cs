@@ -24,10 +24,10 @@ public sealed partial class App : Application
         Stats.Add($"Entry working set {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64/1048576d:F1} MiB");
         output = Option("--verify");
         try {
-            string db = Option("--history") ?? throw new ArgumentException("Supply a Chronicle history file with --history.");
+            string? db = Option("--history");
             data = Preview.Load(db,Option("--campaign"),Option("--tip") is string tip ? long.Parse(tip) : null);
             var sw=Stopwatch.StartNew();
-            using var relief = new Relief(Option("--terrain"),data.Real.Sheets[0]);
+            using var relief = new Relief(Option("--terrain"),data.Real.Sheets.FirstOrDefault(s=>s.Locations.Any(Relief.Located)));
             map = relief;
             Stats.Add($"Terrain {sw.Elapsed.TotalMilliseconds:F1} ms");
             var app = AppBuilder.Configure<App>().UseWin32().UseSkia().UseHarfBuzz();

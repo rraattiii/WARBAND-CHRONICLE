@@ -22,9 +22,9 @@ sealed class Relief : IDisposable
     readonly List<(int X, int Y, int Type, float Size, float Tilt)> signs = [];
     readonly (string Code, Point Position)[] sites;
     public bool HasTerrain { get; }
-    public Relief(string? file, Sheet first)
+    public Relief(string? file, Sheet? first)
     {
-        sites = first.Locations.Where(Located).OrderBy(s => s.Code,StringComparer.Ordinal).Select(s => (s.Code, PointOf(s))).ToArray();
+        sites = (first??Sheet.Empty).Locations.Where(Located).OrderBy(s => s.Code,StringComparer.Ordinal).Select(s => (s.Code, PointOf(s))).ToArray();
         var elevation = new float[Pixels];
         if (File.Exists(file)) {
             try {

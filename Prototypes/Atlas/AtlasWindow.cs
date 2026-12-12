@@ -17,7 +17,15 @@ sealed partial class AtlasWindow : Window
     readonly Preview data;
     readonly Relief map;
     readonly bool terrain;
-    readonly StackPanel ledger = new(), step = new();
+    readonly StackPanel ledger = new();
+    internal readonly TimeRail Rail;
+    readonly TextBlock position=Text("",17,Gold,true,23);
+    readonly TextBlock notice=Text("",16,Gold,true,23);
+    readonly Button previousChange,nextChange,filter,speed;
+    static readonly double[] Rates=[.5,1,2,4];
+    int rate=1;
+    internal bool ChangesOnly {get;private set;}
+    internal double Speed=>Rates[rate];
     readonly TextBlock hint = Text("",17,Gold,true);
     readonly Grid sheet = Ink.Grid("856,*");
     readonly Grid stage = Ink.Grid(rows:"54,668,78");
@@ -27,7 +35,7 @@ sealed partial class AtlasWindow : Window
     internal Timeline Path { get; private set; }
     internal int FrameIndex { get; private set; }
     internal bool Playing => clock.IsEnabled;
-    internal Sheet Current => Path.Sheets[FrameIndex];
+    internal Sheet Current => Path.Last<0 ? Sheet.Empty : Path.Sheets[FrameIndex];
     string? chosen;
     int? focus;
     string? fact;
@@ -87,15 +95,33 @@ sealed partial class AtlasWindow : Window
                 RenderTransform=new ScaleTransform(x,y), IsHitTestVisible=false });
         stage.Place(cover,row:1);
 
-        var foot = Ink.Grid("142,132,*,132");
-        foot.Margin=new Thickness(30,4,30,5);
+        var foot=Ink.Grid("120,115,*,115,94");
+        foot.Margin=new Thickness(25,3,25,5);
         play=KeyButton("Play",Toggle);play.Classes.Add("selected");
         earlier=KeyButton("‹ Earlier",()=>Go(FrameIndex-1));
         later=KeyButton("Later ›",()=>Go(FrameIndex+1));
+        speed=KeyButton("1×",CycleSpeed);speed.Width=82;
+        ToolTip.SetTip(speed,"Playback speed");
         foot.Place(play);foot.Place(earlier,1);
-        step.VerticalAlignment=VerticalAlignment.Center;
-        step.HorizontalAlignment=HorizontalAlignment.Stretch;
-        foot.Place(step,2);foot.Place(later,3);
+        foot.Place(later,3);foot.Place(speed,4);
+        var middle=Ink.Grid(rows:"25,*");
+        middle.Margin=new Thickness(12,0);
+        var line=Ink.Grid("*,Auto,Auto,Auto,Auto");
+        line.Place(position);
+        line.Place(notice,1);
+        Button HistoryKey(string label,Action action) {
+            var text=Text(label,16,Gold,true,22);
+            text.Margin=new Thickness(8,0);
+            return Link(text,label,action);
+        }
+        previousChange=HistoryKey("‹ Previous change",()=>Jump(-1));
+        filter=HistoryKey("Changes only",FilterChanges);
+        nextChange=HistoryKey("Next change ›",()=>Jump(1));
+        line.Place(previousChange,2);line.Place(filter,3);line.Place(nextChange,4);
+        middle.Place(line);
+        Rail=new TimeRail(i=>Go(i)) { Cursor=new Cursor(StandardCursorType.Hand) };
+        middle.Place(Rail,row:1);
+        foot.Place(middle,2);
         stage.Place(foot,row:2);
         clock.Tick+=(_,_)=>Advance();
         Closed+=(_,_)=>clock.Stop();
@@ -115,13 +141,13 @@ sealed partial class AtlasWindow : Window
             }
             e.Handled = true;
         },Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        Switch(true);
+        Switch(data.Real.Last<0 && data.Demo.Last>=0);
     }
 
     static Button KeyButton(string label, Action action)
     {
         var b = MetalKey(label,action,20);
-        b.Width=128;b.Height=44;
+        b.Width=110;b.Height=44;
         b.VerticalAlignment=VerticalAlignment.Center;
         return b;
     }
@@ -162,40 +188,93 @@ sealed partial class AtlasWindow : Window
 
     internal void Switch(bool synthetic)
     {
-        CloseFind();
-        Path = synthetic ? data.Demo : data.Real;
-        focus=null;chosen=null;Chart.Magnify(0);
-        Go(synthetic ? 1 : 0);
+        LoadTimeline(synthetic ? data.Demo : data.Real);
     }
+
+    internal void LoadTimeline(Timeline path)
+    {
+        Stop();
+        CloseFind();
+        Path=path;
+        ChangesOnly=false;
+        focus=null;chosen=null;
+        Chart.Magnify(0);
+        Go(0);
+    }
+
+    int EndIndex => ChangesOnly && Path.Events.Length>0 ? Path.Events[^1] : Path.Last;
+
+    static void Caption(Button button,string text)
+    {
+        ((TextBlock)button.Content!).Text=text;
+        Avalonia.Automation.AutomationProperties.SetName(button,text);
+    }
+
     void Stop()
     {
         clock.Stop();
-        ((TextBlock)play.Content!).Text=FrameIndex==Path.Sheets.Length-1 ? "Replay" : "Play";
+        Caption(play,Path.Last>0 && FrameIndex>=EndIndex ? "Replay" : "Play");
     }
+
+    internal void CycleSpeed()
+    {
+        rate=(rate+1)%Rates.Length;
+        clock.Interval=TimeSpan.FromSeconds(3/Speed);
+        Caption(speed,Decimal(Speed,"0.#")+"×");
+    }
+
+    internal void FilterChanges()
+    {
+        if(Path.Events.Length==0)return;
+        ChangesOnly=!ChangesOnly;
+        if(FrameIndex>=EndIndex) Stop();
+        TimelineStrip();
+    }
+
+    internal void Jump(int direction) => Go(Path.Change(FrameIndex,direction));
     internal void Toggle()
     {
-        if (Playing) { Stop();return; }
-        if (FrameIndex==Path.Sheets.Length-1) Go(0);
-        if (Path.Sheets.Length<2) return;
-        ((TextBlock)play.Content!).Text="Pause";
+        if(Playing) {Stop();return;}
+        if(Path.Last<1)return;
+        CloseFind();
+        if(FrameIndex>=EndIndex) Go(0);
+        Caption(play,"Pause");
         clock.Start();
     }
     internal void Advance()
     {
-        if (!Playing) return;
-        Go(FrameIndex+1,true);
+        if(!Playing)return;
+        Go(ChangesOnly ? Path.Change(FrameIndex,1) : FrameIndex+1,true);
     }
+
     internal void Go(int n,bool autoplay=false)
     {
-        FrameIndex=Math.Clamp(n,0,Path.Sheets.Length-1);
-        if (!autoplay || FrameIndex==Path.Sheets.Length-1) Stop();
-        focus = null;
+        if(finder.IsVisible)CloseFind();
+        FrameIndex=Math.Clamp(n,0,Math.Max(0,Path.Last));
+        if(!autoplay || FrameIndex>=EndIndex) Stop();
+        if(focus!=null && !Current.Locations.Any(s=>s.FactionId==focus))focus=null;
         var biggest=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").FirstOrDefault();
-        if (biggest!=null) chosen=biggest.Code;
-        if (chosen==null || !Current.Index.ContainsKey(chosen))
-            chosen = Current.Locations.Where(s=>s.Kind=="Town" && Relief.Located(s)).MinBy(s=>s.X*s.X+s.Y*s.Y)?.Code;
-        if (chosen!=null && biggest!=null) Chart.Reveal(Current.Index[chosen]);
+        if(biggest!=null && focus==null)chosen=biggest.Code;
+        if(chosen==null || !Current.Index.ContainsKey(chosen))
+            chosen=Current.Locations.Where(s=>s.Kind=="Town" && Relief.Located(s)).MinBy(s=>s.X*s.X+s.Y*s.Y)?.Code;
+        if(chosen!=null && biggest!=null && focus==null) Chart.Reveal(Current.Index[chosen]);
         Paint();
+    }
+
+    internal static string Summary(Sheet page,int index)
+    {
+        if(page.Locations.Length==0)return "No settlement information for this save.";
+        if(index==0)return "First recorded save.";
+        int total=page.Changes.Length;
+        if(total==0)return "No changes of rule or ownership.";
+        int rule=page.Changes.Count(t=>t.Kingdom!=null);
+        if(total==1) {
+            var t=page.Changes[0];
+            return rule==1 ? $"{t.Name} changed kingdoms." :
+                t.To==null ? $"{t.Name} lost its holder." : $"{t.Name} has a new holder.";
+        }
+        return rule==total ? $"{total} settlements changed kingdoms." :
+            rule==0 ? $"Holders changed at {total} settlements." : $"Rule or ownership changed at {total} settlements.";
     }
 
     void Paint()
@@ -203,16 +282,22 @@ sealed partial class AtlasWindow : Window
         earlier.IsEnabled=FrameIndex>0;
         later.IsEnabled=FrameIndex<Path.Sheets.Length-1;
         play.IsEnabled=Path.Sheets.Length>1;
-        int changed=Current.Changes.Count(c=>c.Kingdom!=null);
-        int holders=Current.Changes.Count(c=>c.Holder!=null);
-        fact = FrameIndex==0 ? "Opening record" : changed+holders==0 ? "No change of rule or ownership" :
-            changed==0 ? $"{Count(holders,"change")} of holder    ·    Same kingdom" :
-            $"{Count(changed,"settlement")} under new rule    ·    {Count(holders,"change")} of holder";
+        fact=Path.Last<0 ? "No saves recorded." : Summary(Current,FrameIndex);
+        if(FrameIndex>0 && Path.Sheets[FrameIndex-1].Locations.Length==0) fact="No earlier settlement information.";
         Chart.Load(Current,map.Draw(Current,focus),chosen,focus);
         ledger.Children.Clear();
-        var tabs = Sections(["Synthetic demo","Campaign saves"],Path.Synthetic?0:1,i=>Switch(i==0));
-        tabs.HorizontalAlignment=HorizontalAlignment.Center;
-        ledger.Children.Add(tabs);
+        TimelineStrip();
+        if(Path.Last<0) {
+            ledger.Children.Add(Heading("My campaign",27));
+            ledger.Children.Add(Text("No saves recorded. Open a campaign with settlement records to see its history.",19));
+            if(data.Demo.Last>=0) ledger.Children.Add(Link(Text("Example campaign",19,Blue,true),"Example campaign",()=>Switch(true)));
+            return;
+        }
+        if(data.Demo.Last>=0 && data.Real.Last>=0) {
+            var tabs=Sections(["My campaign","Example campaign"],Path.Synthetic?1:0,i=>Switch(i==1));
+            tabs.HorizontalAlignment=HorizontalAlignment.Center;
+            ledger.Children.Add(tabs);
+        } else ledger.Children.Add(Caps(Path.Synthetic?"Example campaign":"My campaign"));
         var title = Ink.Grid("*,Auto");
         title.Margin=new Thickness(0,2,0,2);
         var date=Heading(Date(Current.Info.CampaignDate),29);
@@ -223,7 +308,6 @@ sealed partial class AtlasWindow : Window
         ledger.Children.Add(DoubleRule());
         Kingdoms();
         Detail();
-        TimelineStrip();
     }
 
     void Kingdoms()
@@ -396,29 +480,16 @@ sealed partial class AtlasWindow : Window
 
     void TimelineStrip()
     {
-        step.Children.Clear();
-        var info=Caps(Path.Synthetic ? "Synthetic history" : "Recorded campaign",Gold,17,1);
-        info.HorizontalAlignment=HorizontalAlignment.Center;
-        step.Children.Add(info);
-        var times = Ink.Grid(string.Join(",",Path.Sheets.Select(_=>"*")));
-        times.Margin=new Thickness(14,0);
-        for(int i=0;i<Path.Sheets.Length;i++) {
-            int at=i;
-            var t=Path.Sheets[i];
-            var box=Ink.Grid(rows:"15,23");
-            var bar=new Border { Height=2,Background=at<=FrameIndex?Gold:Trim };
-            box.Place(bar);
-            box.Place(new Border { Width=at==FrameIndex?13:8,Height=at==FrameIndex?13:8,
-                RenderTransform=new RotateTransform(45),BorderThickness=new Thickness(1.5),
-                BorderBrush=Gold,Background=at==FrameIndex?Wine:at<FrameIndex?Gold:Leather,
-                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center });
-            var stamp=Text(Path.Synthetic?Date(t.Info.CampaignDate).Split(',')[0]:t.Info.CampaignTime,
-                17,at==FrameIndex?Brush.Parse("#FFF6CE"):Gold,at==FrameIndex);
-            stamp.TextAlignment=TextAlignment.Center;box.Place(stamp,row:1);
-            var b=Link(box,$"Record {i+1}",()=>Go(at));
-            b.HorizontalAlignment=b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-            times.Place(b,i);
-        }
-        step.Children.Add(times);
+        Rail.Show(Path,FrameIndex);
+        position.Text=Path.Last<0?"Campaign history":
+            $"{(Path.Synthetic?"Example timeline · Fictional events":"Campaign history")}    ·    Record {FrameIndex+1} of {Path.Sheets.Length}";
+        bool any=Path.Events.Length>0;
+        previousChange.IsVisible=nextChange.IsVisible=filter.IsVisible=any;
+        previousChange.IsEnabled=FrameIndex>0;
+        nextChange.IsEnabled=any && FrameIndex<Path.Events[^1];
+        speed.IsEnabled=Path.Last>0;
+        Caption(filter,ChangesOnly?"✓ Changes only":"Changes only");
+        filter.Background=ChangesOnly?Wine:Brushes.Transparent;
+        notice.Text=any || Path.Last<1 ? "" : "No changes of rule or ownership were recorded.";
     }
 }

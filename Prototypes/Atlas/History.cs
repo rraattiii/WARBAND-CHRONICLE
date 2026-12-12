@@ -9,24 +9,50 @@ record Sheet(SnapshotInfo Info, Settlement[] Locations, Kingdom[] Kingdoms, Tran
 {
     public Dictionary<string, Settlement> Index { get; } = Locations.ToDictionary(s => s.Code);
 
+    internal static readonly Sheet Empty = new(new SnapshotInfo(0,"",null,"","",0,"","","",0,0,0,0,0,0,0,0,0,0),[],[],[]);
+
     public static Sheet[] Read(HistoryStore store, string campaign, long? tip)
     {
-        var rows = store.Snapshots(campaign);
-        var byId = rows.ToDictionary(r => r.Id);
-        var path = CampaignHistory.Lineage(rows, tip);
-        return path.Select(id => {
-            var s = store.SettlementsAt(id);
-            if (s.Length == 0) throw new InvalidDataException("This timeline needs the settlement register from Assignment 011.");
-            var realm = store.GetRealm(id) ?? throw new InvalidDataException("Missing kingdom records.");
-            var changes = store.Get(id).Transfers ?? throw new InvalidDataException("Incomplete settlement history.");
-            return new Sheet(byId[id], s, realm.Kingdoms, changes);
-        }).ToArray();
+        var rows=store.Snapshots(campaign);
+        if(rows.Count==0) return [];
+        var byId=rows.ToDictionary(r=>r.Id);
+        var path=CampaignHistory.Lineage(rows,tip);
+        List<Sheet> pages=[];
+        Sheet? prior=null;
+        foreach(long id in path) {
+            var places=store.SettlementsAt(id);
+            var kingdoms=store.GetRealm(id)?.Kingdoms ?? [];
+            var recorded=store.Get(id).Transfers;
+            // Share unchanged immutable rows. Missing registers break comparisons.
+            if(prior!=null) {
+                for(int i=0;i<places.Length;i++) {
+                    var old=prior.Index.GetValueOrDefault(places[i].Code);
+                    if(old!=null && old==places[i]) places[i]=old;
+                }
+                if(kingdoms.SequenceEqual(prior.Kingdoms)) kingdoms=prior.Kingdoms;
+            }
+            var changes=prior==null || recorded==null || places.Length==0 ? [] :
+                recorded.Where(c=>(c.Holder!=null || c.Kingdom!=null) && prior.Index.ContainsKey(c.Code)).ToArray();
+            prior=new Sheet(byId[id],places,kingdoms,changes);
+            pages.Add(prior);
+        }
+        return pages.ToArray();
     }
 }
 
 record Timeline(bool Synthetic, Sheet[] Sheets)
 {
-    public string Caption => Synthetic ? "Synthetic history" : "Campaign saves";
+    public int[] Events { get; } = Enumerable.Range(0,Sheets.Length)
+        .Where(i=>i>0 && Sheets[i].Changes.Length>0).ToArray();
+    public int Last=>Sheets.Length-1;
+
+    public int Change(int at,int direction)
+    {
+        int index=Array.BinarySearch(Events,at);
+        int next=index<0 ? ~index+(direction<0 ? -1 : 0) : index+direction;
+        if(next>=0 && next<Events.Length) return Events[next];
+        return direction<0 ? 0 : at;
+    }
 }
 
 // Both histories go through Chronicle's normal SQLite read path. Only disposable
@@ -48,8 +74,9 @@ record Preview(Timeline Demo, Timeline Real)
         }
     }
 
-    public static Preview Load(string database, string? campaign, long? tip)
+    public static Preview Load(string? database, string? campaign, long? tip)
     {
+        if(database==null) return new(new(true,[]),new(false,[]));
         void Backup(string copy)
         {
             using var source = new SqliteConnection(new SqliteConnectionStringBuilder {
@@ -65,11 +92,13 @@ record Preview(Timeline Demo, Timeline Real)
 
         var saves = Temporary(Backup, store => {
             var campaigns = store.Campaigns();
+            if(campaigns.Count==0) return Array.Empty<Sheet>();
             if (campaign == null && campaigns.Count != 1)
                 throw new ArgumentException("Please select a campaign with --campaign.");
             return Sheet.Read(store, campaign ?? campaigns.Single().Campaign, tip);
         });
-        var demo = Temporary(null, store => Example(store, saves[0]));
+        var seed=saves.FirstOrDefault(s=>s.Kingdoms.Length>0 && s.Locations.Length>0);
+        var demo=seed==null ? [] : Temporary(null, store => Example(store,seed));
         return new(new(true, demo), new(false, saves));
     }
 
@@ -89,7 +118,7 @@ record Preview(Timeline Demo, Timeline Real)
         var original = new Dictionary<string, Settlement>(lands);
         var towns = lands.Values.Where(s => s.Kind == "Town").OrderBy(s => s.Code, StringComparer.Ordinal).ToArray();
         if (towns.Length < 4 || towns.Select(t => t.FactionId).Distinct().Count() < 2)
-            throw new InvalidDataException("The example needs at least four towns and two kingdoms.");
+            return [];
 
         var state = new RealmState(0, "Aldric", first.Kingdoms, [], []);
         var character = new CharacterStats(0,0,0,0,0,0,0,null,null,null,null,[]);
