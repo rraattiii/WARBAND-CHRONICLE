@@ -1,0 +1,31 @@
+Third-party software in the Windows build of Warband Chronicle
+
+The following components use the MIT license. See MIT.txt for the terms.
+Avalonia and its UI, rendering and platform libraries
+Copyright 2013-2026 (c) The AvaloniaUI Project
+https://github.com/AvaloniaUI/Avalonia
+
+MicroCom.Runtime
+Copyright 2021 (c) Nikita Tsukanov
+https://github.com/kekekeks/MicroCom
+
+Microsoft.Data.Sqlite
+Copyright (c) Microsoft Corporation. All rights reserved.
+https://github.com/dotnet/efcore
+
+.NET
+Copyright (c) .NET Foundation and Contributors
+https://github.com/dotnet/runtime
+See also DotNet-Third-Party.txt.
+
+SQLitePCLRaw
+Copyright 2014-2024 SourceGear, LLC
+Apache License, Version 2.0. See Apache-2.0.txt.
+https://github.com/ericsink/SQLitePCL.raw
+
+SQLite
+https://www.sqlite.org/copyright.html
+
+See the accompanying license and third-party notices for ANGLE, HarfBuzzSharp
+and SkiaSharp. See Assets/SOURCES.md and Assets/OFL.txt for the art and fonts.
+These notices apply to their respective components.
