@@ -13,7 +13,7 @@ $app = '.\Desktop\bin\Release\net10.0\win-x64\WarbandChronicle.exe'
 & $app --db trial
 ```
 
-The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop starts at the newest entry on a single timeline. When a choice is needed, select a campaign or timeline. Click the character name to change campaigns. With multiple branches, **Timeline** shows the endpoints with dates, party sizes and balances.
+The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop starts at the newest entry on a single timeline. When a choice is needed, select a campaign or timeline. Click **Native campaign ▾** or the character name on the left page to change campaigns. With multiple branches, **Choose timeline** shows the endpoints with dates, party sizes and balances. Use the bottom buttons to switch pages without changing saves.
 
 - **Chronicle** compares each save with its recorded parent. Use the entries on the left, the earlier and later buttons or the left and right arrow keys to navigate.
 - **Army** shows the selected party, wages and prisoners. Health is displayed in hit points.
@@ -21,6 +21,12 @@ The desktop and CLI share the same local database, parser and history rules. The
 - **Import save** opens the local save and Native folder pickers. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
 
 The desktop uses [Avalonia](https://www.nuget.org/packages/Avalonia/12.2.1) with native Windows file pickers. See [asset credits](Desktop/Assets/SOURCES.md) and the [font license](Desktop/Assets/OFL.txt). The CLI remains a separate build without desktop dependencies.
+
+### Optional local title image
+
+The default header uses the project crest and a serif wordmark. For a private preview, place a transparent PNG at `%LOCALAPPDATA%\Warband Chronicle\title-logo.png` and restart the app. The desktop fits it into a 186 × 54 space next to the title. The file limit is 4 MiB and the maximum dimensions are 4096 × 2048. Rename or remove the local file to restore the default header.
+
+The override applies to all local desktop profiles. Keep it, screenshots and private reference files outside the project. The distribution contains no game logo.
 
 ## Build and inspect a Native save
 

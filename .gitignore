@@ -9,6 +9,9 @@ obj/
 *.log
 exports/
 private/
+Review-*/
+title-logo.png
+Chronicle-*.html
 Assignment-*.txt
 *.bundle
 *.zip
