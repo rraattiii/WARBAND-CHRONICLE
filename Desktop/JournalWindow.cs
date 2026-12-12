@@ -139,11 +139,15 @@ sealed partial class JournalWindow : Window
                 CornerRadius = new CornerRadius(6), Padding = new Thickness(13),
                 BoxShadow = BoxShadows.Parse("inset 0 0 7 4 #180D07"),
                 Child = new Border {
-                    CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = pages,
+                    CornerRadius = new CornerRadius(5),
                     BoxShadow = BoxShadows.Parse("0 0 5 3 #1E0E05")
                 }
             }
         });
+        // Keep live content out of the rounded frame's nested clip layer. It
+        // can apply the render target scale a second time on high-DPI captures.
+        pages.Margin = new Thickness(17);
+        cover.Place(pages);
         cover.Place(new Border {
             VerticalAlignment = VerticalAlignment.Bottom, Height = 5, Margin = new Thickness(17, 0, 17, 12),
             BorderThickness = new Thickness(0, 2, 0, 1), BorderBrush = Brush.Parse("#BB945F"),

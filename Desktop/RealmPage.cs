@@ -16,7 +16,7 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
     (int A, int B)? inspected;
     RealmState? realm;
     SnapshotInfo Current => entries[index].Info;
-    public StackPanel Body { get; } = new();
+    public StackPanel Body { get; } = new() { Margin = new Thickness(0, 0, 8, 0) };
     public Task Ready { get; private set; } = Task.CompletedTask;
     public void FitDirectory(double height)
     {
