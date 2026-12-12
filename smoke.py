@@ -60,40 +60,56 @@ with tempfile.TemporaryDirectory() as folder:
         entries = b''.join(string(journal.get(i, '')) + bytes(9) for i in range(16))
         return (pack('<4i', status, -1, 0, 0) + string(key) + string('Template {s9}')
                 + string('') + entries + bytes(4))
-    def troop(flags, level, gold=3456, xp=900, hp=27.5):
+    def troop(flags, level, gold=3456, xp=900, hp=27.5, strength=11, trade=4, renown=76):
         if not flags & 16:
             return bytes(4 + 68) + notes + pack('<Q5i', flags, 0, 0, 0, 0, level) + bytes(4)
-        slots = pack('<i', 9) + bytes(7 * 8) + pack('<2q', 76, 12)
+        slots = pack('<i', 9) + bytes(7 * 8) + pack('<2q', renown, 12)
         skills = bytearray(24)
-        skills[0] = 0x34    # Leadership 3, trade 4.
+        skills[0] = 0x30 | trade
         skills[18] = 0x52   # Ironflesh 2, next skill 5.
-        stats = pack('<4i', 11, 8, 6, 10) + bytes(7 * 4) + skills
-        hero_data = pack('<Q5iIifi', flags, 0, 0, 0, 0, level, gold, xp, hp, 0)
+        stats = pack('<4i7f', strength, 8, 6, 10, 12.5, 3, 4, 5, 6, 7, 8) + skills
+        hero_data = pack('<Q5iIifi', flags, 0, 2, 1, 13, level, gold, xp, hp, 0)
         return slots + stats + notes + hero_data + bytes(106 * 8 + 32 + 1 + 4)
 
     # Nine elapsed days cross the March/April boundary in the Native calendar.
-    def before_parties(level=7, ticks=23375000, changes=None):
+    def before_parties(level=7, ticks=23375000, changes=None, honour=-4):
         flags = changes or {}
         prefix = (header + string('Slot') + string('René') + pack('<ifQ', level, ticks / 100000, ticks)
                   + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
-        return (prefix + bytes(48 + 9*4 + 3*4) + pack('<i', len(quests))
+        return (prefix + bytes(48 + 9*4) + pack('<i2q', 2, 12, honour) + bytes(8) + pack('<i', len(quests))
                 + b''.join(quest(k, flags.get(k, status)) for k, status, _ in quests) + bytes(5*4))
     # Include wounded members, a prisoner of the same type, a mounted mercenary,
     # a mounted companion, a regular at the wage floor and an unpaid claimant.
     stacks = [(0, 1, 0, 0), (1, 4, 2, 0), (1, 2, 0, 1), (2, 2, 0, 0),
               (4, 1, 0, 0), (3, 3, 0, 0), (6, 1, 0, 0)]
     troops = [(16, 7), (0, 7), (1024, 8), (0, 2), (1040, 7), (16, 12), (16, 20)]
-    def fixture(ticks=23375000, level=7, roster=stacks, changes=None, **stats):
+    def fixture(ticks=23375000, level=7, roster=stacks, changes=None, honour=-4, **stats):
         party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
                  + bytes(68) + pack('<i', len(roster)) + b''.join(pack('<4i', *s) for s in roster)
                  + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
         details = sum(136 for s in roster if not troops[s[0]][0] & 16)
-        return (before_parties(level, ticks, changes) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
+        return (before_parties(level, ticks, changes, honour) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
                 + troop(16, level, **stats) + b''.join(troop(*t) for t in troops[1:]) + bytes(42*4 + 4 + 32))
     full = fixture()
     args = ('--native', module)
+    partial = json.loads(check(full, 0, *args))['native']['character']
+    assert not {'honour', 'rightToRule', 'skills'}.intersection(partial)
+    (module / 'variables.txt').write_text('player_right_to_rule\nplayer_honor\n')
+    skill_rows = ['skl_trade Trade 3 10', 'skl_leadership Leadership 3 10']
+    skill_rows += [f'skl_unused_{i} Reserved 256 0' for i in range(2, 36)]
+    skill_rows.append('skl_ironflesh Ironflesh 0 10')
+    (module / 'skills.txt').write_text('37\n' + '\n'.join(skill_rows))
     parsed = json.loads(check(full, 0, *args))
     native = parsed['native']
+    ch = native['character']
+    assert [ch[k] for k in ('strength','agility','intelligence','charisma','attributePoints',
+            'skillPoints','proficiencyPoints','renown','honour','rightToRule')] == [11,8,6,10,1,2,13,76,-4,12]
+    assert ch['proficiencies'] == [12.5,3,4,5,6,7,8]
+    assert [(s['index'], s['attribute'], s['level']) for s in ch['skills']] == [
+        (0, 'Charisma', 4), (1, 'Charisma', 3), (36, 'Strength', 2)]
+    assert 'progress' not in native  # inconsistent level and XP
+    progress = json.loads(check(fixture(level=2, xp=980), 0, *args))['native']['progress']
+    assert progress == dict(start=600, target=1360, remaining=380, fraction=0.5)
     assert parsed['bytesParsed'] == len(full)
     assert native['campaignDate'] == '1257-04-01'
     assert native['campaignTime'] == '17:45'
@@ -147,6 +163,19 @@ with tempfile.TemporaryDirectory() as folder:
         first = ingest(full)
         a = first['snapshotId']
         assert first['imported'] and not ingest(full)['imported']
+        original = cli('snapshots', 'Test')
+        with closing(sqlite3.connect(database)) as db:
+            db.executescript('ALTER TABLE snapshots DROP COLUMN character_json; PRAGMA user_version = 1;')
+        assert 'character' not in cli('summary', 'Test')['latest']
+        path.write_bytes(fixture(gold=555))
+        reprocess = ('reprocess', path, *args, '--campaign', 'Test')
+        assert b'SHA-256' in cli(*reprocess, code=1)
+        assert 'character' not in cli('summary', 'Test')['latest']
+        path.write_bytes(full)
+        filled = cli(*reprocess)
+        assert filled['characterUpdated'] and not filled['imported'] and filled['snapshotId'] == a
+        assert cli('summary', 'Test')['latest']['character'] == ch
+        assert cli('snapshots', 'Test') == original and 'characterUpdated' not in ingest(full)
         assert b'parent' in ingest(full, '--after', a, group='Invalid', code=1).lower()
         assert len(cli('campaigns')) == 1  # Creating the invalid campaign rolled back.
         later = fixture(23575000, 8, [stacks[0], (1, 3, 1, 0), (1, 2, 0, 0), *stacks[4:]],
@@ -190,7 +219,7 @@ with tempfile.TemporaryDirectory() as folder:
         other = ingest(full, group='Other')['snapshotId']
         assert other != a and b'same campaign' in cli('compare', a, other, code=1)
         with closing(sqlite3.connect(database)) as db:
-            assert db.execute('PRAGMA user_version').fetchone() == (1,)
+            assert db.execute('PRAGMA user_version').fetchone() == (2,)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
             db.execute('PRAGMA user_version = 99')
@@ -198,4 +227,4 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         for suffix in ('', '-journal', '-wal', '-shm'):
             Path(str(database) + suffix).unlink(missing_ok=True)
-print('11 parser cases and synthetic history, branching, integrity and migration checks passed')
+print('Parser, character, history, branching, integrity and migration checks passed')

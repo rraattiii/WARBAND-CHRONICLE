@@ -6,9 +6,10 @@ record SnapshotInfo(long Id, string Campaign, long? ParentId, string Sha256, str
                     int Level, int Experience, float Health, long MaxHealth, long Gold,
                     long PartyLimit, long MemberCount, long PrisonerCount, long WeeklyWages, float Morale);
 
-record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates);
+record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates, CharacterStats? Character);
 record CampaignInfo(long Id, string Campaign, long SnapshotCount);
-record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256);
+record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256,
+                    bool? CharacterUpdated = null);
 
 sealed class HistoryStore : IDisposable
 {
@@ -83,8 +84,15 @@ sealed class HistoryStore : IDisposable
                     PRAGMA user_version = 1;
                     """, tx))
                     schema.ExecuteNonQuery();
-                break;
+                goto case 1;
             case 1:
+                using (var migration = Command("""
+                    ALTER TABLE snapshots ADD COLUMN character_json TEXT;
+                    PRAGMA user_version = 2;
+                    """, tx))
+                    migration.ExecuteNonQuery();
+                break;
+            case 2:
                 break;
             default:
                 throw new InvalidDataException("Unsupported history database version. No changes made.");
@@ -93,7 +101,7 @@ sealed class HistoryStore : IDisposable
     }
 
     public ImportResult Import(string label, ParsedSave save, string sha256, long? parent, bool root,
-                               bool newCampaign = false)
+                               bool newCampaign = false, bool reprocessOnly = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         var state = save.Native ?? throw new InvalidDataException("Import requires a complete Native save.");
@@ -113,9 +121,12 @@ sealed class HistoryStore : IDisposable
         duplicate.Parameters.AddWithValue("$campaign", campaign);
         duplicate.Parameters.AddWithValue("$hash", sha256);
         if (duplicate.ExecuteScalar() is long existing) {
+            bool updated = FillCharacter(existing, state.Character, tx);
             tx.Commit();
-            return new ImportResult(false, existing, label, null, sha256);
+            return new ImportResult(false, existing, label, null, sha256, updated ? true : null);
         }
+        if (reprocessOnly)
+            throw new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.");
 
         // An explicit parent is the only evidence of ancestry. A paused clock can repeat.
         if (parent.HasValue) {
@@ -134,11 +145,11 @@ sealed class HistoryStore : IDisposable
             INSERT INTO snapshots (
                 campaign_id, parent_id, sha256, imported_utc, game_ticks, game_date, game_time,
                 player, level, experience, health, max_health, gold, party_limit,
-                member_count, prisoner_count, weekly_wages, morale, stacks, quests
+                member_count, prisoner_count, weekly_wages, morale, stacks, quests, character_json
             ) VALUES (
                 $campaign, $parent, $hash, $utc, $ticks, $date, $time,
                 $player, $level, $xp, $health, $max, $gold, $limit,
-                $members, $prisoners, $wages, $morale, $stacks, $quests
+                $members, $prisoners, $wages, $morale, $stacks, $quests, $character
             ) RETURNING id
             """, tx);
         void Bind(string key, object? value) => insert.Parameters.AddWithValue(key, value ?? DBNull.Value);
@@ -162,9 +173,32 @@ sealed class HistoryStore : IDisposable
         Bind("$morale", state.Morale);
         Bind("$stacks", JsonSerializer.Serialize(state.Stacks, Storage));
         Bind("$quests", JsonSerializer.Serialize(state.QuestStates, Storage));
+        Bind("$character", JsonSerializer.Serialize(state.Character, Storage));
         long id = (long)insert.ExecuteScalar()!;
         tx.Commit();
         return new ImportResult(true, id, label, parent, sha256);
+    }
+
+    // Called only after an exact campaign + SHA-256 match, inside the import transaction.
+    // Preserve existing facts even if optional module tables have since changed.
+    private bool FillCharacter(long id, CharacterStats parsed, SqliteTransaction tx)
+    {
+        using var read = Command("SELECT character_json FROM snapshots WHERE id = $id", tx);
+        read.Parameters.AddWithValue("$id", id);
+        if (read.ExecuteScalar() is string json) {
+            var old = JsonSerializer.Deserialize<CharacterStats>(json, Storage)
+                ?? throw new InvalidDataException("Invalid stored character data.");
+            parsed = old with {
+                Skills = old.Skills ?? parsed.Skills,
+                Honour = old.Honour ?? parsed.Honour,
+                RightToRule = old.RightToRule ?? parsed.RightToRule
+            };
+            if (parsed == old) return false;
+        }
+        using var update = Command("UPDATE snapshots SET character_json = $value WHERE id = $id", tx);
+        update.Parameters.AddWithValue("$id", id);
+        update.Parameters.AddWithValue("$value", JsonSerializer.Serialize(parsed, Storage));
+        return update.ExecuteNonQuery() == 1;
     }
 
     public List<CampaignInfo> Campaigns()
@@ -212,7 +246,7 @@ sealed class HistoryStore : IDisposable
     public Snapshot Get(long id)
     {
         using var cmd = Command($"""
-            SELECT {Columns}, s.stacks, s.quests
+            SELECT {Columns}, s.stacks, s.quests, s.character_json
             FROM snapshots s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = $id
             """);
         cmd.Parameters.AddWithValue("$id", id);
@@ -221,6 +255,7 @@ sealed class HistoryStore : IDisposable
             throw new ArgumentException($"Unknown snapshot {id}.");
         return new Snapshot(Info(row),
             JsonSerializer.Deserialize<TroopStack[]>(row.GetString(19), Storage) ?? throw new InvalidDataException("Missing roster."),
-            JsonSerializer.Deserialize<Quest[]>(row.GetString(20), Storage) ?? throw new InvalidDataException("Missing quests."));
+            JsonSerializer.Deserialize<Quest[]>(row.GetString(20), Storage) ?? throw new InvalidDataException("Missing quests."),
+            row.IsDBNull(21) ? null : JsonSerializer.Deserialize<CharacterStats>(row.GetString(21), Storage));
     }
 }

@@ -1,8 +1,9 @@
 record NativeState(string CampaignDate, string CampaignTime, bool PartyNameMatchesPlayer,
                    int TroopLevel, bool LevelMatchesHeader, uint Gold, long GoldOffset,
                    int Experience, float Health, long MaxHealth, long PartyLimit, float Morale,
-                   TroopStack[] Stacks, Quest[] QuestStates)
+                   TroopStack[] Stacks, Quest[] QuestStates, CharacterStats Character)
 {
+    public ExperienceProgress? Progress => LevelMatchesHeader ? ExperienceProgress.At(TroopLevel, Experience) : null;
     public double HealthPercent => 100.0 * Health / MaxHealth;
     public long MemberCount => Stacks.Where(s => !s.IsPrisoner).Sum(s => (long)s.Count);
     public long PrisonerCount => Stacks.Where(s => s.IsPrisoner).Sum(s => (long)s.Count);

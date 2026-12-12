@@ -12,7 +12,7 @@ sealed class NativeReader(SaveReader reader, string directory)
     private enum WageGroup { Regular, Mercenary, Companion, Unpaid }
     private record Troop(string Id, string Name, bool IsHero, WageGroup Group);
     private record Player(int Level, uint Gold, long GoldOffset, int Experience, float Health,
-                          long MaxHealth, long PartyLimit);
+                          long MaxHealth, long PartyLimit, CharacterStats Character);
 
     public NativeState Read(string player, int level, float rawDate, ulong ticks)
     {
@@ -21,7 +21,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         reader.Skip(6 * 4 + 8 + 4 * 4); // Reserved fields and rest settings.
         for (int i = 0; i < 9; i++)
             SkipText(); // Troop class names.
-        reader.SkipArray("global variable", 8);
+        var (honour, rule) = ReadReputation();
         reader.Skip((long)TableCount("triggers") * 28);
         reader.Skip((long)TableCount("simple_triggers") * 8);
         var questStates = ReadQuests(quests);
@@ -29,7 +29,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         var (partyName, stacks, morale) = ReadParties(troops, player);
         SkipStackDetails(stacks, troops);
         SkipMapEvents();
-        var hero = ReadTroops(troops, stacks);
+        var hero = ReadTroops(troops, stacks, honour, rule);
         reader.Skip(42 * 4);
         int items = TableCount("item_kinds1");
         for (int i = 0; i < items; i++)
@@ -42,7 +42,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         return new NativeState(campaignDate, campaignTime, partyName == player,
             hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
             hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
-            stacks, questStates);
+            stacks, questStates, hero.Character);
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -259,12 +259,54 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (long MaxHealth, long PartyLimit, int Leadership) ReadPlayerLimits()
+    private (long? Honour, long? RightToRule) ReadReputation()
+    {
+        // Native allocates more global slots than there are names in variables.txt.
+        int count = reader.Count("global variable", 8);
+        long start = reader.Position;
+        string path = Path.Combine(directory, "variables.txt");
+        string[] names = File.Exists(path) ? File.ReadAllLines(path) : [];
+        long? Value(string key)
+        {
+            int index = Array.IndexOf(names, key);
+            if (index < 0 || index >= count || index != Array.LastIndexOf(names, key)) return null;
+            reader.BaseStream.Position = start + index * 8L;
+            return reader.ReadInt64();
+        }
+        var values = (Value("player_honor"), Value("player_right_to_rule"));
+        reader.BaseStream.Position = start + count * 8L;
+        return values;
+    }
+
+    private NativeSkill[]? ReadSkills(ReadOnlySpan<byte> packed)
+    {
+        string path = Path.Combine(directory, "skills.txt");
+        if (!File.Exists(path)) return null;
+        using var file = File.OpenText(path);
+        if (!int.TryParse(file.ReadLine(), out int count) || count is < 1 or > 48)
+            throw new InvalidDataException("Invalid Native skill count.");
+        string[] attributes = ["Strength", "Agility", "Intelligence", "Charisma"];
+        var skills = new List<NativeSkill>();
+        var ids = new HashSet<string>();
+        for (int i = 0; i < count; i++) {
+            var row = file.ReadLine()?.Split((char[]?)null, 5, StringSplitOptions.RemoveEmptyEntries);
+            if (row == null || row.Length < 4 || !row[0].StartsWith("skl_", StringComparison.Ordinal) ||
+                !ids.Add(row[0]) || !int.TryParse(row[2], out int flags))
+                throw new InvalidDataException($"Invalid Native skill definition {i}.");
+            if ((flags & 0x100) != 0) continue; // Reserved entries still consume a nibble.
+            int level = (packed[i / 2] >> (4 * (i % 2))) & 15;
+            skills.Add(new NativeSkill(i, row[0], row[1].Replace('_', ' '), attributes[flags & 3], level));
+        }
+        return skills.ToArray();
+    }
+
+    private (long MaxHealth, long PartyLimit, int Leadership, CharacterStats Stats, ulong Flags)
+        ReadPlayerStats(long? honour, long? rule)
     {
         // Native's game_get_party_companion_limit reads renown from troop slot 7.
         const int renownSlot = 7;
         int slots = reader.Count("player slot", 8);
-        long renown = 0;
+        long? renown = null;
         if (slots > renownSlot) {
             reader.Skip(renownSlot * 8);
             renown = reader.ReadInt64();
@@ -272,9 +314,14 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
         reader.Skip(slots * 8L);
         int strength = reader.ReadInt32();
-        reader.Skip(2 * 4); // Agility and intelligence.
+        int agility = reader.ReadInt32(), intelligence = reader.ReadInt32();
         int charisma = reader.ReadInt32();
-        reader.Skip(7 * 4); // Proficiencies.
+        var proficiencies = new float[7];
+        for (int i = 0; i < proficiencies.Length; i++) {
+            proficiencies[i] = reader.ReadSingle();
+            if (!float.IsFinite(proficiencies[i]))
+                throw new InvalidDataException($"Invalid proficiency at byte {reader.Position - 4}");
+        }
 
         // Native skills.txt IDs 1 and 36. Each byte stores the lower ID first.
         Span<byte> skills = stackalloc byte[24];
@@ -282,10 +329,18 @@ sealed class NativeReader(SaveReader reader, string directory)
         int leadership = skills[0] >> 4;
         int ironflesh = skills[18] & 0x0f;
         long maxHealth = 35L + strength + 2 * ironflesh;
-        long partyLimit = 30L + charisma + 5 * leadership + renown / 25;
+        long partyLimit = 30L + charisma + 5 * leadership + renown.GetValueOrDefault() / 25;
         if (maxHealth <= 0 || partyLimit <= 0)
             throw new InvalidDataException("Invalid Native player attributes");
-        return (maxHealth, partyLimit, leadership);
+        ReadNotes();
+        ulong flags = reader.ReadUInt64();
+        reader.Skip(4); // Site.
+        int skillPoints = reader.ReadInt32(), attributePoints = reader.ReadInt32();
+        int proficiencyPoints = reader.ReadInt32();
+        var stats = new CharacterStats(strength, agility, intelligence, charisma,
+            attributePoints, skillPoints, proficiencyPoints, renown, honour, rule,
+            ReadSkills(skills), proficiencies);
+        return (maxHealth, partyLimit, leadership, stats, flags);
     }
 
     private static int WeeklyWage(WageGroup group, int level, ulong flags, int leadership)
@@ -309,20 +364,21 @@ sealed class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private Player ReadTroops(Troop[] troops, TroopStack[] stacks)
+    private Player ReadTroops(Troop[] troops, TroopStack[] stacks, long? honour, long? rule)
     {
         int count = TableCount("troops", troops.Length);
         var members = stacks.Where(stack => !stack.IsPrisoner).ToLookup(stack => stack.TroopId);
         Player? player = null;
-        var (maxHealth, partyLimit, leadership) = ReadPlayerLimits();
+        var (maxHealth, partyLimit, leadership, stats, playerFlags) = ReadPlayerStats(honour, rule);
         for (int i = 0; i < count; i++) {
+            ulong flags = playerFlags;
             if (i != 0) {
                 SkipSlots();
                 reader.Skip(4 * 4 + 7 * 4 + 24); // Attributes, proficiencies and packed skills.
+                ReadNotes();
+                flags = reader.ReadUInt64();
+                reader.Skip(4 * 4); // Site and unspent points.
             }
-            ReadNotes();
-            ulong flags = reader.ReadUInt64();
-            reader.Skip(4 * 4); // Site and unspent points.
             int level = reader.ReadInt32();
             foreach (var stack in members[i])
                 stack.WeeklyWagePerTroop = WeeklyWage(troops[i].Group, level, flags, leadership);
@@ -334,7 +390,7 @@ sealed class NativeReader(SaveReader reader, string directory)
                 if (i == 0) {
                     if (!float.IsFinite(health))
                         throw new InvalidDataException($"Invalid player health at byte {reader.Position - 4}");
-                    player = new Player(level, gold, offset, experience, health, maxHealth, partyLimit);
+                    player = new Player(level, gold, offset, experience, health, maxHealth, partyLimit, stats);
                 }
                 reader.Skip(4 + (96 + 10) * 8 + 4 * 8); // Faction, inventory, equipment, face.
                 if (reader.ReadBoolean()) {

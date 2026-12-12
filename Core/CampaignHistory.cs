@@ -28,6 +28,8 @@ sealed class CampaignHistory(HistoryStore store)
 
     private static object Describe(Snapshot snapshot) => new {
         snapshot.Info,
+        snapshot.Character,
+        progress = ExperienceProgress.At(snapshot.Info.Level, snapshot.Info.Experience),
         snapshot.Stacks,
         questStates = snapshot.QuestStates.Where(q => q.Progression != 0 || q.Notes.Count != 0)
     };

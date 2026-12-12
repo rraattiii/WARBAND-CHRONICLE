@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 const string usage = """
     Chronicle <slot.sav> [--native <Modules/Native>]
     Chronicle [--db PROFILE] import <slot.sav> --native <Modules/Native> --campaign LABEL [--after ID | --root]
+    Chronicle [--db PROFILE] reprocess <slot.sav> --native <Modules/Native> --campaign LABEL
     Chronicle [--db PROFILE] campaigns
     Chronicle [--db PROFILE] snapshots LABEL
     Chronicle [--db PROFILE] summary LABEL [--tip ID]
@@ -18,7 +19,7 @@ try {
         return 0;
     }
     object result;
-    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "snapshots" or "summary" or "history" or "compare")]) {
+    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare")]) {
         result = SaveParser.Read(args[0], args.ElementAtOrDefault(2));
     } else {
         string? profile = null;
@@ -29,14 +30,16 @@ try {
         using var store = new HistoryStore(profile);
         var history = new CampaignHistory(store);
         switch (args) {
-            case ["import", var path, "--native", var native, "--campaign", var label, .. var branch]:
+            case ["import" or "reprocess", var path, "--native", var native, "--campaign", var label, .. var branch]:
+                bool reprocess = args[0] == "reprocess";
+                if (reprocess && branch.Length != 0) throw new ArgumentException(usage);
                 long? parent = branch switch {
                     [] or ["--root"] => null,
                     ["--after", var id] => SnapshotId(id),
                     _ => throw new ArgumentException(usage)
                 };
                 var save = SaveParser.Read(path, native, out var hash);
-                result = store.Import(label, save, hash, parent, branch is ["--root"]);
+                result = store.Import(label, save, hash, parent, branch is ["--root"], reprocessOnly: reprocess);
                 break;
             case ["campaigns"]:
                 result = store.Campaigns();
