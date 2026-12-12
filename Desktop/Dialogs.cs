@@ -105,6 +105,7 @@ sealed class ImportWindow : Window
     readonly RadioButton create = new(), append = new(), branch = new(), restore = new();
     readonly TextBlock parentChoice = Text("Choose the preceding save  ▾", 18, Blue, true);
     readonly TextBox label = new() { PlaceholderText = "New campaign label", Classes = { "parchment" } };
+    readonly Task<WarbandFolders> discovery = Task.Run(WarbandFolders.Discover);
     readonly TextBlock fileName = Text("Choose a .sav file", 18);
     readonly TextBlock folderName = Text("Choose the game’s Modules / Native folder", 18);
     readonly TextBlock status = Text("", 17, Wine);
@@ -159,6 +160,14 @@ sealed class ImportWindow : Window
         actions.Children.Add(Dialogs.ActionButton("Cancel", () => Close()));
         fields.Children.Add(actions);
         Dialogs.Setup(this, "Import a Native save", fields, journal.Label == null ? 552 : 598);
+        if (journal.Campaigns.Count == 0) label.Text = "My campaign";
+        Opened += async (_, _) => {
+            var folders = await discovery;
+            if (path == null && folders.Saves != null)
+                fileName.Text = "Native saves found. Choose a save.";
+            if (native == null && folders.Module != null)
+                SetModule(folders.Module, detected: true);
+        };
         Closing += (_, e) => e.Cancel = busy;
     }
 
@@ -171,11 +180,28 @@ sealed class ImportWindow : Window
         return grid;
     }
 
+    void SetModule(string directory, bool detected)
+    {
+        native = directory;
+        folderName.Text = detected ? "Native found automatically" : directory;
+        ToolTip.SetTip(folderName, directory);
+    }
+
+    async Task<IStorageFolder?> StartingFolder(string? directory)
+    {
+        if (directory == null) return null;
+        try { return await StorageProvider.TryGetFolderFromPathAsync(directory); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+            return null;
+        }
+    }
+
     async void PickFile()
     {
         try {
+            using var start = await StartingFolder(path == null ? (await discovery).Saves : Path.GetDirectoryName(path));
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-                Title = "Select a Native save", AllowMultiple = false,
+                Title = "Select a Native save", AllowMultiple = false, SuggestedStartLocation = start,
                 FileTypeFilter = [new FilePickerFileType("Warband save") { Patterns = ["*.sav"] }]
             });
             if (files.FirstOrDefault()?.TryGetLocalPath() is string file) {
@@ -188,12 +214,12 @@ sealed class ImportWindow : Window
     async void PickFolder()
     {
         try {
+            using var start = await StartingFolder(native);
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
-                Title = "Select the installed Modules / Native folder", AllowMultiple = false
+                Title = "Select the installed Modules / Native folder", AllowMultiple = false, SuggestedStartLocation = start
             });
             if (folders.FirstOrDefault()?.TryGetLocalPath() is string dir) {
-                native = dir;
-                folderName.Text = dir;
+                SetModule(dir, detected: false);
             }
         } catch (Exception e) { status.Text = e.Message; }
     }

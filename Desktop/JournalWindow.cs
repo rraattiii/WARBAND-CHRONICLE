@@ -255,7 +255,7 @@ sealed partial class JournalWindow : Window
             left.Place(open, row: 2);
             var intro = new StackPanel();
             intro.Children.Add(Heading("Warband Chronicle", titleSize));
-            intro.Children.Add(Text(first ? "Select a Native save and the game’s Modules / Native folder. Your campaign history stays on this computer." :
+            intro.Children.Add(Text(first ? "Choose Import Save and select a Native save. Chronicle looks for the game files automatically. Your history stays on this computer." :
                 "Choose a recorded journey to read its history. Each timeline follows only the saves linked to it."));
             article.Content = intro;
             return;
