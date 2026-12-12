@@ -41,6 +41,8 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
         if (entries == path && index == position) return;
         entries = path;
         index = position;
+        councilSource = null;
+        firstLord = secondLord = null;
         realm = null;
         places = [];
         Open(section);
@@ -76,6 +78,16 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
                 places = result.Places;
                 if (!places.Any(s => s.FactionId == placeFilter.Faction)) placeFilter.Faction = null;
             }
+            if (section == 5 && realm != null && councilSource == null) {
+                var prior = entries[index].Parent;
+                var source = await Task.Run(() => {
+                    using var store = new HistoryStore(profile);
+                    return (store.DirectoryAt(id), prior == null ? null : store.DirectoryAt(prior.Info.Id),
+                        prior?.Transfers == null ? null : store.SettlementsAt(prior.Info.Id));
+                });
+                if (version != request) return;
+                councilSource = source;
+            }
             if (section == 3 && placeCode is string code) {
                 Header();
                 Body.Children.Add(Text("Opening the record…"));
@@ -100,14 +112,14 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
         scrollHome();
         var header = Grid("Auto,*");
         header.Margin = new Thickness(0, 0, 0, 6);
-        var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements", "Atlas"], section, n => {
+        var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements", "Atlas", "Council"], section, n => {
             if (n == 4) { Ready = showAtlas(null); return; }
             if (n == 3) placeCode = null;
             Open(n);
         });
         tabs.Spacing = 6;
         header.Place(tabs);
-        if (section != 2) {
+        if (section != 2 && section != 5) {
             var stamp = Caps(Current.CampaignTime, size: 17);
             ToolTip.SetTip(stamp, $"{Entry.Date(Current)}   ✦   {Current.CampaignTime}");
             stamp.TextAlignment = TextAlignment.Right;
@@ -131,6 +143,7 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
     {
         Header();
         if (section == 3) { PlaceDirectory(); return; }
+        if (section == 5) { RoyalCouncil(); return; }
         if (realm == null) {
             if (section == 1 && view == 2) Diplomacy();
             else {
@@ -221,6 +234,9 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
     {
         var state = realm!;
         Title(string.IsNullOrWhiteSpace(k.Name) ? "Unknown kingdom" : k.Name, Link(Text("‹ Kingdoms", 19, Blue, true), "Back to kingdoms", () => { selected = null; Draw(); }));
+        Body.Children.Add(Link(Text("Royal Council  ›", 19, Blue, true), "Royal Council", () => {
+            councilId = k.Id; firstLord = secondLord = null; Open(5);
+        }));
         var intro = Grid("*,Auto");
         intro.Place(Banner(k, state.PlayerRules(k) ? "Your kingdom" : k.Status));
         int count = state.ActiveCount(k.Id);

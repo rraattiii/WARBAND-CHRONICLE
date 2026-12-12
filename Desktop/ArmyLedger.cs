@@ -44,9 +44,9 @@ static class ArmyLedger
             if (!food.Complete) page.Children.Add(Text("Some items or quantities are unknown. A complete count is unavailable.", 20, Wine));
             if (food.Variety < prior?.Stores?.Variety) page.Children.Add(Text("We carry fewer kinds of food than before.", 20, Wine));
             if (food.Total > 0) {
-                page.Children.Add(Text($"{Count(food.Total.Value, "unit")} of food across {Count(food.Variety!.Value, "kind")}.", 22, Wine, true));
+                page.Children.Add(Text($"{Count(food.Total.Value, "unit")} of food    ·    {Count(food.Variety!.Value, "kind")} available.", 22, Wine, true));
                 if (food.Days(now.Info.MemberCount) is double days)
-                    page.Children.Add(Text($"Estimated supply at this strength · {(days < 1 ? "less than a day" : $"{days:0.#} days")}", 20, Blue));
+                    page.Children.Add(Text($"Estimated supply at this strength · {(days < 1 ? "less than a day" : days < 1.05 ? "one day" : $"{days:0.#} days")}", 20, Blue));
             }
             page.Children.Add(Text($"Native checks every 14 hours. At this strength a check uses {ValueMeal()}. Spoilage, changes in the ranks and the next meal time can shorten the estimate.", 18));
             string ValueMeal() => Provisions.PerMeal(now.Info.MemberCount) is long n ? Count(n, "unit") : "an unknown amount";
