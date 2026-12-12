@@ -25,4 +25,22 @@ var council = Council.Build(new(14,"house","Дом",0,false,0,0,1),roll,
     [village,village with { Code="place2", Lord=null, OwnerCode=null }],roll,[village with { Lord = -1, OwnerCode = null }]);
 Check(council.Uncertain && council.Vassals[0].Lands.Length == 0 && council.Vassals[1].Lands.Length == 1 &&
     council.Changes.Single().Contains("landless"),"duplicate names, uncertain owner and previous land");
+Snapshot Test(long id,long? parent,long ticks,long prisoners=0) =>
+    new(new(id,"Book",parent,"","",ticks,"1258-01-01","12:00","Ren",2,300,36,36,77,45,5,prisoners,1,.87f),
+        [],[new(0,"work","Work",prisoners==0?256:2560,0,[])],null,null);
+var root=Test(1,null,100);
+var later=Test(2,1,120,1);
+var fork=Test(3,1,105);
+var lands=new Lands(0,null,null,null,null,false,false,null,null,0);
+Check(CampaignHistory.Lineage([root.Info,later.Info,fork.Info],3).SequenceEqual([1L,3L]),"reloaded branch");
+var future=Records.Calculate([root,later],[lands,lands]);
+Check(future.Firsts.Any(x=>x.Label=="Failed quest") && future.Firsts.Any(x=>x.Label=="Prisoners"),"failure and prisoners");
+Check(!Records.Calculate([root,fork],[lands,lands]).Firsts.Any(x=>x.Category=="Quests" || x.Category=="Army"),"no future");
+Check(SnapshotChanges.Quests(root.QuestStates,later.QuestStates,true).Single().Transition=="failed","observed failure");
+try {Records.Calculate([later,fork],[lands,lands]);throw new Exception();}
+catch(InvalidDataException){Check(true,"sibling rejection");}
+try {CampaignHistory.Lineage([root.Info with{ParentId=1}],1);throw new Exception();}
+catch(InvalidDataException){Check(true,"invalid ancestry");}
+Check(!LocalFiles.Slot("../a.sav") && !LocalFiles.Slot("last_savegame_backup.sav") &&
+    !LocalFiles.Slot("sg0x.sav") && LocalFiles.Slot("SG09.SAV"),"slot boundaries");
 Console.WriteLine($"{passed} beta checks passed");

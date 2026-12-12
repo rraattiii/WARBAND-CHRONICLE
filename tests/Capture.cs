@@ -95,6 +95,64 @@ File.Delete(copies[1].File);
 Check(shelf.Verify(copies[1]).Status=="Missing","missing");
 File.WriteAllText(Path.ChangeExtension(copies[1].File,".json"),"{");
 Check(!shelf.Verify(copies[1]).Managed,"bad metadata");
+// Reconciliation after a stop must pick up a valid new file, never a malformed one.
+var resumed=new Recorder(profile,local,opts,status.Enqueue);
+try {
+    resumed.Start();
+    await Until(()=>local.Pending().Count()==4,"reconciliation after pause");
+    File.WriteAllBytes(Path.Combine(folder,"sg03.sav"),[1,2,3]);
+    var bad=File.ReadAllBytes(args[1]);
+    bad[8]=42;
+    File.WriteAllBytes(Path.Combine(folder,"sg04.sav"),bad);
+    for(int i=0;i<8;i++) File.Copy(args[i%2+2],Path.Combine(folder,"sg05.sav"),true);
+    resumed.Reconcile();
+    await Until(()=>status.Count(s=>s.Contains("could not be recorded"))>=2,"truncated and unsupported saves");
+    Check(Rows()==3 && local.Pending().Count()==4,"rapid duplicates and invalid input");
+} finally {await resumed.DisposeAsync();}
+LocalFiles.Write(local.Settings,opts);
+Check(local.Load(out bool damaged).Recording && !damaged,"atomic preferences");
+File.WriteAllText(local.Settings,"bad");
+Check(!local.Load(out damaged).Recording && damaged,"damaged preferences disabled");
+var occupied=Path.Combine(local.Home,"file");
+File.WriteAllText(occupied,"outside");
+try {new BackupShelf(local,opts with {Destination=occupied}).CheckFolder(folder);throw new Exception();}
+catch(IOException){Check(true,"watch boundary");}
+using(var db = new HistoryStore(profile)) {
+    var last=db.Get(3).Info;
+    var copy=SaveParser.Read(args[3],args[0],out var sha);
+    var unrelated=SaveParser.Read(args[4],args[0],out var otherHash);
+    var linked=db.Associate(3,folder,"sg00.sav");
+    try {db.Import("Test",unrelated,otherHash,3,false,recordingKey:linked.Key);throw new Exception();}
+    catch(InvalidOperationException){Check(true,"identity mismatch");}
+    db.Import("Parallel",copy,sha,null,false,true);
+    Check(db.RecordingTip(linked.Campaign,linked.Key)==null,"identical names and keys do not merge");
+    var matches=await Task.WhenAll(Enumerable.Range(0,2).Select(_=>Task.Run(()=>{
+        using var other=new HistoryStore(profile);
+        return other.Import("Parallel",unrelated,otherHash,null,true).Imported;
+    })));
+    Check(matches.Count(x=>x)==1,"simultaneous imports");
+    var synthetic=opts with {Destination=Path.Join(local.Home,"Retention"),Keep=10};
+    var managed=new BackupShelf(local,synthetic);
+    for(int i=1;i<=13;i++){
+        var path=Path.Join(local.Home,Guid.NewGuid()+".part");
+        var data=File.ReadAllBytes(args[3]);
+        data[16]=(byte)(65+i);
+        File.WriteAllBytes(path,data);
+        var save=SaveParser.Read(path,args[0],out var digest);
+        using var c=new Capture(path,save,digest,"sg00.sav");
+        BackupShelf.Archive(local,synthetic,c,last with {Id=i,Sha256=digest},2,"sg00.sav",i==2?2:1);
+        if(i==1)managed.Protect(managed.List().Single(),true);
+        if(i==3){
+            File.WriteAllText(Path.Join(managed.Folder,"unrelated.txt"),"unrelated");
+            File.WriteAllText(Path.Join(managed.Folder,"interrupt.part"),"incomplete");
+            BackupShelf.Archive(local,synthetic,c,last with {Id=i,Sha256=digest},2,"sg00.sav",1);
+            Check(managed.List().Length==3,"duplicate backup and interrupted temp");
+        }
+    }
+    var kept=managed.List(true);
+    Check(kept.Length==12 && kept.Any(x=>x.Protected)&&kept.Any(x=>x.Record?.Root==2)
+        && File.Exists(Path.Join(managed.Folder,"unrelated.txt")),"retention, protection and branch roots");
+}
 File.Delete(Path.Join(Path.GetDirectoryName(local.Home),"history-"+profile+".db"));
 Check(shelf.Verify(copies[0]).Status=="Verified","independent of database");
 Console.WriteLine($"{count} checks in {timer.Elapsed.TotalSeconds:F1}s");
