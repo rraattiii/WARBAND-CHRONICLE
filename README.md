@@ -1,6 +1,27 @@
 # Product 002 · Warband Chronicle
 Local campaign history for Mount & Blade Warband Native 1.174. Chronicle reads saves without changing them. Free with optional [Patreon support](https://www.patreon.com/cw/Strelok933). Proposed MIT license pending owner selection. No game assets included.
 
+## Windows desktop alpha
+
+Build for Windows x64 with the .NET 10 SDK. Run the application from the output folder with the .NET 10 runtime installed. Keep the adjacent DLLs and `Assets` folder with the executable.
+
+```powershell
+dotnet build Desktop/WarbandChronicle.csproj -c Release
+$app = '.\Desktop\bin\Release\net10.0\win-x64\WarbandChronicle.exe'
+& $app
+# To open a separate local profile instead
+& $app --db trial
+```
+
+The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop starts at the newest entry on a single timeline. When a choice is needed, select a campaign or timeline. Click the character name to change campaigns. With multiple branches, **Timeline** shows the endpoints with dates, party sizes and balances.
+
+- **Chronicle** compares each save with its recorded parent. Use the entries on the left, the earlier and later buttons or the left and right arrow keys to navigate.
+- **Army** shows the selected party, wages and prisoners. Health is displayed in hit points.
+- **Quests** lists active and recorded outcomes. A previous objective is identified when recovered from an earlier save on this timeline.
+- **Import save** opens the local save and Native folder pickers. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
+
+The desktop uses [Avalonia](https://www.nuget.org/packages/Avalonia/12.2.1) with native Windows file pickers. See [asset credits](Desktop/Assets/SOURCES.md) and the [font license](Desktop/Assets/OFL.txt). The CLI remains a separate build without desktop dependencies.
+
 ## Build and inspect a Native save
 
 Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.
