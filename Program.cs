@@ -9,6 +9,7 @@ const string usage = """
     Chronicle [--db PROFILE] campaigns
     Chronicle [--db PROFILE] snapshots LABEL
     Chronicle [--db PROFILE] summary LABEL [--tip ID]
+    Chronicle [--db PROFILE] nobility LABEL [--tip ID] [--troop ID]
     Chronicle [--db PROFILE] history LABEL [--tip ID]
     Chronicle [--db PROFILE] compare FROM_ID TO_ID
     """;
@@ -19,7 +20,7 @@ try {
         return 0;
     }
     object result;
-    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare")]) {
+    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare" or "nobility")]) {
         result = SaveParser.Read(args[0], args.ElementAtOrDefault(2));
     } else {
         string? profile = null;
@@ -46,6 +47,21 @@ try {
                 break;
             case ["snapshots", var campaign]:
                 result = store.Snapshots(campaign);
+                break;
+            case ["nobility", var realm, .. var options]:
+                long? endpoint = null;
+                if (options is ["--tip", var snapshot, ..]) {
+                    endpoint = SnapshotId(snapshot);
+                    options = options[2..];
+                }
+                long selected = CampaignHistory.Lineage(store.Snapshots(realm), endpoint)[^1];
+                var register = store.DirectoryAt(selected);
+                if (options is ["--troop", var key] && int.TryParse(key, out var troop)) {
+                    var row = register.Rows.Find(r => r.Noble.TroopId == troop)
+                        ?? throw new ArgumentException("No such noble at this snapshot.");
+                    result = new { row, history = store.HistoryOf(selected, troop, row.Noble.Id) };
+                } else if (options.Length == 0) result = register;
+                else throw new ArgumentException(usage);
                 break;
             case ["summary" or "history", var group, .. var selection]:
                 long? tip = selection switch {

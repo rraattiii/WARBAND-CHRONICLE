@@ -9,9 +9,9 @@ record SnapshotInfo(long Id, string Campaign, long? ParentId, string Sha256, str
 record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates, CharacterStats? Character);
 record CampaignInfo(long Id, string Campaign, long SnapshotCount);
 record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256,
-                    bool? CharacterUpdated = null);
+                    bool? CharacterUpdated = null, bool? NoblesUpdated = null);
 
-sealed class HistoryStore : IDisposable
+sealed partial class HistoryStore : IDisposable
 {
     // Persist the saved flags and indexed notes. Recompute display properties from those facts.
     private static readonly JsonSerializerOptions Storage = new() { IgnoreReadOnlyProperties = true };
@@ -91,8 +91,12 @@ sealed class HistoryStore : IDisposable
                     PRAGMA user_version = 2;
                     """, tx))
                     migration.ExecuteNonQuery();
-                break;
+                goto case 2;
             case 2:
+                using (var migration = Command(NobilitySchema, tx))
+                    migration.ExecuteNonQuery();
+                break;
+            case 3:
                 break;
             default:
                 throw new InvalidDataException("Unsupported history database version. No changes made.");
@@ -122,8 +126,9 @@ sealed class HistoryStore : IDisposable
         duplicate.Parameters.AddWithValue("$hash", sha256);
         if (duplicate.ExecuteScalar() is long existing) {
             bool updated = FillCharacter(existing, state.Character, tx);
+            bool noblesUpdated = FillNobles(existing, state.Nobles, tx);
             tx.Commit();
-            return new ImportResult(false, existing, label, null, sha256, updated ? true : null);
+            return new ImportResult(false, existing, label, null, sha256, updated ? true : null, noblesUpdated ? true : null);
         }
         if (reprocessOnly)
             throw new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.");
@@ -175,6 +180,7 @@ sealed class HistoryStore : IDisposable
         Bind("$quests", JsonSerializer.Serialize(state.QuestStates, Storage));
         Bind("$character", JsonSerializer.Serialize(state.Character, Storage));
         long id = (long)insert.ExecuteScalar()!;
+        FillNobles(id, state.Nobles, tx);
         tx.Commit();
         return new ImportResult(true, id, label, parent, sha256);
     }

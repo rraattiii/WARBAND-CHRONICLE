@@ -219,11 +219,11 @@ sealed partial class JournalWindow : Window
         var result = await new ImportWindow(profile, journal).ShowDialog<ImportResult?>(this);
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
-        else if (result.CharacterUpdated == true) {
+        else if (result.CharacterUpdated == true || result.NoblesUpdated == true) {
             if (journal.Label == result.Campaign && journal.Entries.Length > 0)
                 await Load(journal.Label, journal.Entries[^1].Info.Id, index);
-            await Dialogs.Message(this, "Character details restored",
-                $"Filled missing character details for entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
+            await Dialogs.Message(this, "Details restored",
+                $"Filled missing details for entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
         }
         else await Dialogs.Message(this, "Already recorded", $"This save is already entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
     }
