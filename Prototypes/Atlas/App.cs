@@ -34,7 +34,7 @@ public sealed partial class App : Application
             if (output != null) {
                 app.SetupWithoutStarting();
                 Prepare();
-                Verify.Run(new AtlasWindow(data,map),data,output);
+                Verify.Run(new AtlasWindow(data,map),data,map,Option("--terrain"),output,args.Contains("--capture-steps"));
                 return 0;
             }
             app.StartWithClassicDesktopLifetime(args);
