@@ -32,8 +32,10 @@ sealed class Chart : Control
     static readonly Typeface Face = new(new FontFamily("avares://WarbandChronicle/Assets#Chronicle Semibold"));
     readonly Action<Settlement> choose;
     readonly Action<string?> hint;
-    public Chart(Action<Settlement> choose, Action<string?> hint)
+    readonly Action interrupt;
+    public Chart(Action<Settlement> choose, Action<string?> hint, Action interrupt)
     {
+        this.interrupt = interrupt;
         this.choose = choose;
         this.hint = hint;
         Width = Wide; Height = High; ClipToBounds = true;
@@ -91,11 +93,13 @@ sealed class Chart : Control
     }
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
+        interrupt();
         Magnify(Math.Pow(1.25, e.Delta.Y),e.GetPosition(this)); e.Handled = true;
     }
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        interrupt();
         start = e.GetPosition(this); startPan = pan; dragged = false;
         e.Pointer.Capture(this);
     }

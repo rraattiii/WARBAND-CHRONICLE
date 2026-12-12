@@ -279,7 +279,17 @@ static class Verify
         Check(!w.Playing && w.FrameIndex==start,"pause");
         w.CycleSpeed();Check(w.Speed==.5 && w.FrameIndex==start,"paused speed");w.CycleSpeed();
         w.Go(6);w.Toggle();Check(w.Playing && w.FrameIndex==0,"replay");
-        w.FilterChanges();w.Advance();w.Switch(false);
+        w.FilterChanges();w.Advance();
+        w.Go(2);
+        Click("Kingdom changes");
+        w.Jump(1);
+        Check(w.FrameIndex==4,"control filter included a holder-only change");
+        Click("Holder changes");w.Jump(-1);
+        Check(w.FrameIndex==3 && w.VisibleChanges.Length==1,"holder filter");
+        Click("Hide changes");
+        Check(w.Display==ChangeDisplay.Hidden && w.Current.Changes.Length==1,"hidden change lost");
+        Click("All changes");
+        w.Switch(false);
         Check(!w.ChangesOnly && !w.Playing && w.FrameIndex==0 && w.Current==real[0] && w.FocusedKingdom==null,"switch reset");
         lines.Add("Control invocation, search, holder-only wash, real/example switch, pause, replay and four speeds passed.");
         foreach(int n in new[]{0,1,2,7,30,100,300,1000}) {
@@ -319,6 +329,21 @@ static class Verify
             AtlasView.Holder(player)=="You" && Transfer.Between([unknown],[player]).Length==0 &&
             Transfer.Between([player],[vacant]).Length==1 && Transfer.Between([vacant],[player]).Length==1 &&
             Transfer.Between([centre],[centre with {Prosperity=0,Garrison=0}]).Length==0,"ownership evidence");
+        var inks=new[]{0xff000000u,0xffffffffu,0xffff0000u,0xffff0001u};
+        var custom=inks.Select((c,i)=>real[0].Kingdoms[0] with {Id=i,Colour=c,Name="Realm "+i}).ToArray();
+        var swatches=Relief.Palette(custom);
+        var renamed=Relief.Palette(custom.Reverse().Select(k=>k with {Name="Renamed"}));
+        Check(swatches.Values.Distinct().Count()==inks.Length && swatches.All(k=>k.Value==renamed[k.Key]),
+              "custom colour distinction and stable order");
+        Check(Transfer.Between([centre],[centre with {Kingdom="Another name"}]).Length==0,"renamed kingdom");
+        var crowded=real[0].Locations.Select(s=>s with {OwnerCode="example",Lord=9001,OwnerName="Lady Ash"}).ToArray();
+        var all=new Sheet(template,crowded,real[0].Kingdoms,Transfer.Between(real[0].Locations,crowded));
+        w.LoadTimeline(new(true,[real[0],all]));w.Go(1);
+        Capture("Check-Density");
+        Check(w.VisibleChanges.Length==crowded.Length && w.Chart.Labels.Count<=towns+5,"crowded holder overview");
+        Click("Kingdom changes");Check(w.VisibleChanges.Length==0,"holder counted as kingdom");
+        Click("Holder changes");Check(w.VisibleChanges.Length==crowded.Length,"missing holder");
+        lines.Add("Custom colours, stable identities, dense overview and four history filters passed.");
         var longPlace=centre with {Name="Castle of the Northern Mountain Pass",OwnerName="Count Alaric of the Far Eastern Marches",Status="Under siege"};
         var extra=longPlace with {Code="hidden_atlas_key",OwnerCode=null,Lord=-1};
         var test=new Sheet(template,[longPlace,extra],real[0].Kingdoms,[]);
@@ -330,12 +355,12 @@ static class Verify
         Capture("Check-Long-Names",1150,710);
         w.Go(1);Draw();Check(w.Chosen==null && w.Current.Changes.Length==0,"missing record");
         w.Switch(false);w.Go(real.Length-1);
-        foreach(var (width,height) in new[]{(1150,710),(1366,768),(1600,900),(1920,1080)})
+        foreach(var (width,height) in new[]{(1150,710),(1366,768),(1600,900),(1920,1080),(2560,1440)})
             foreach(double scale in new[]{1,1.25,1.5}) {
                 string title=width==1920 && scale==1.5?"15-Scaling-150":$"Check-{width}-{scale*100}";
                 Capture(title,width,height,scale);
             }
-        lines.Add("Unknown, player, unassigned, simulated kingdom states, duplicate and long names, missing register, 12 render sizes passed.");
+        lines.Add("Unknown, player, unassigned, simulated kingdom states, duplicate and long names, missing register, 15 render sizes passed.");
         Check(map.Cached<=Relief.MaxImages,"unbounded cache");
         File.WriteAllLines(Path.Combine(output,"checks.txt"),lines);
     }

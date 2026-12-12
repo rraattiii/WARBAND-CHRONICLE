@@ -58,7 +58,6 @@ sealed partial class AtlasView : UserControl
         terrain=map.HasTerrain;
         Focusable=true;
         var background = new ImageBrush(BookArt.Wood) { Stretch = Stretch.Fill };
-        Background = background;
         stage.Width = PageWidth;stage.Height = PageHeight;
         Content = new Grid {
             Background=background,
@@ -67,7 +66,7 @@ sealed partial class AtlasView : UserControl
         };
         stage.Place(HeadingBar());
         Path = demo;
-        Chart = new Chart(Select, v=>hint.Text = v ?? fact);
+        Chart = new Chart(Select, v=>hint.Text = v ?? fact, Stop);
         sheet.Place(new Image { Source = BookArt.DialogPaper, Stretch=Stretch.Fill },1);
         sheet.Place(new Border { Background = new LinearGradientBrush {
             StartPoint=RelativePoint.TopLeft, EndPoint=new RelativePoint(1,0,RelativeUnit.Relative),
@@ -80,7 +79,7 @@ sealed partial class AtlasView : UserControl
         var page=Ink.Grid(rows:"*,Auto");
         page.Margin=new Thickness(22,9,20,7);
         register=Scroll(ledger);
-        register.Margin=new Thickness(0,0,0,7);
+        register.Margin=new Thickness(0,0,0,5);
         page.Place(register);
         page.Place(Legend(),row:1);
         sheet.Place(page,1);
@@ -182,7 +181,7 @@ sealed partial class AtlasView : UserControl
             Effect=new DropShadowEffect { OffsetX=1,OffsetY=2,BlurRadius=3 } };
         var crest=BookArt.Crest();crest.Width=29;crest.Height=38;
         title.Children.Add(crest);
-        if(returnToBook==null)title.Children.Add(Caps("Warband Chronicle",Gold,25,1.6));
+        if(returnToBook==null) title.Children.Add(Caps("Warband Chronicle",Gold,25,1.6));
         else title.Children.Add(Link(Text("‹ Back to book",21,Gold,true),"Back to book",()=>Leave()));
         title.Children.Add(Text("✦",15,Trim));
         title.Children.Add(Caps("Atlas of Calradia",Gold,23,1.4));
@@ -203,7 +202,7 @@ sealed partial class AtlasView : UserControl
         }
         Tool("Find","Find settlement",Find);
         Tool("−","Zoom out",()=>Chart.Magnify(.75));
-        Tool("Reset view","Reset view",()=>{focus=null;Chart.Magnify(0);Paint();});
+        Tool("Reset view","Reset view",()=>{Stop();focus=null;Chart.Magnify(0);Paint();});
         Tool("+","Zoom in",()=>Chart.Magnify(1.4));
         header.Place(zoom,2);
         return header;
@@ -352,7 +351,7 @@ sealed partial class AtlasView : UserControl
             ledger.Children.Add(tabs);
         } else if (returnToBook==null) ledger.Children.Add(Caps(Path.Synthetic?"Example campaign":"My campaign"));
         var title = Ink.Grid("*,Auto");
-        title.Margin=new Thickness(0,2,0,2);
+        title.Margin=new Thickness(0);
         var date=Heading(Date(Current.Info.CampaignDate),29);
         date.Margin=new Thickness(0);
         title.Place(date);
@@ -365,7 +364,8 @@ sealed partial class AtlasView : UserControl
 
     void Kingdoms()
     {
-        const string widths = "48*,17*,18*,17*";
+        const string widths = "*,60,66,68";
+        bool crowded=Current.Kingdoms.Count(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))>=7;
         var header = Ink.Grid(widths);
         header.Margin=new Thickness(0,3,0,2);
         string[] names=["Kingdom","Towns","Castles","Villages"];
@@ -378,8 +378,8 @@ sealed partial class AtlasView : UserControl
         ledger.Children.Add(Rule());
         foreach(var k in Current.Kingdoms.Where(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))) {
             var row=Ink.Grid(widths);
-            row.Margin=new Thickness(0,1);
-            var name=Ink.Grid("26,*");
+            row.Margin=new Thickness(0,crowded ? 0 : 1);
+            var name=Ink.Grid("24,*");
             name.Place(new Avalonia.Controls.Shapes.Path {
                 Data=Geometry.Parse("M1 1H18V11Q18 17 9.5 22Q1 17 1 11Z"),
                 Stroke=Brown,StrokeThickness=1.35,Fill=Chart.Pigment(k.Colour),Width=21,Height=24,
@@ -408,7 +408,7 @@ sealed partial class AtlasView : UserControl
             ledger.Children.Add(Rule());
         }
         if(focus==null) {
-            var divider=Flourish();
+            var divider=crowded ? (Control)DoubleRule() : Flourish();
             divider.Margin=new Thickness(0,3,0,0);
             ledger.Children.Add(divider);
         }
@@ -481,12 +481,12 @@ sealed partial class AtlasView : UserControl
             actions.Place(Link(Text("Settlement details ›",17,Blue,true),"Settlement details",()=>Leave(s)),1);
         ledger.Children.Add(actions);
         void Field(string name,string? now,string? old=null) {
-            var g=Ink.Grid("110,*");
+            var g=Ink.Grid("105,*");
             g.Place(Caps(name,size:16));
             string value=now==null ? "Unknown" : old!=null && old!=now ? $"{old}  →  {now}" : now;
             if(name=="Holder" && returnToBook!=null && s.Ownership=="Noble")
-                g.Place(Link(Text(value+"  ›",17,Blue,true,23),"Holder profile",()=>Leave(s,true)),1);
-            else g.Place(Text(value,17,now==null?Blue:Brown,true,23),1);
+                g.Place(Link(Text(value+"  ›",17,Blue,true,21),"Holder profile",()=>Leave(s,true)),1);
+            else g.Place(Text(value,17,now==null?Blue:Brown,true,21),1);
             ledger.Children.Add(g);
             ledger.Children.Add(Rule());
         }
@@ -510,7 +510,7 @@ sealed partial class AtlasView : UserControl
 
     Control Legend()
     {
-        var key=new StackPanel();
+        var key=new StackPanel { Spacing=-1 };
         key.Children.Add(DoubleRule());
         foreach(var mode in Enum.GetValues<ChangeDisplay>()) {
             string label=mode switch {
