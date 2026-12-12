@@ -13,7 +13,7 @@ sealed partial class JournalWindow
 {
     readonly LocalFiles local;
     Preferences options;
-    bool damagedSettings, exit, draining, paused;
+    bool damagedSettings, exit, draining, paused, suspended;
     Recorder? recorder;
     TrayIcon? tray;
     string latest = "No recent activity.";
@@ -33,8 +33,8 @@ sealed partial class JournalWindow
                 using var db = new HistoryStore(profile);
                 var info = db.Get(last).Info;
                 var rows = db.Snapshots(info.Campaign);
-                var tip = CampaignHistory.Tips(rows).Where(t => CampaignHistory.Lineage(rows,t.Id).Contains(last))
-                    .OrderByDescending(t => t.GameTicks).FirstOrDefault();
+                var paths = CampaignHistory.Tips(rows).Where(t => CampaignHistory.Lineage(rows,t.Id).Contains(last)).ToArray();
+                var tip = paths.Length == 1 ? paths[0] : paths.FirstOrDefault(t => t.Id == options.LastTip);
                 if (tip != null && !db.Archived(info.Campaign)) {
                     if (tab == 0) tab = options.Page;
                     await Load(info.Campaign,tip.Id,CampaignHistory.Lineage(rows,tip.Id).IndexOf(last));
@@ -45,9 +45,10 @@ sealed partial class JournalWindow
         await Load(null);
     }
 
-    void ShowBook()
+    async Task Reopen()
     {
         Show();
+        if (suspended) { suspended = false; await Restore(); }
         WindowState = WindowState.Normal;
         Activate();
     }
@@ -59,11 +60,23 @@ sealed partial class JournalWindow
             e.Cancel = true;
             if (Content is AtlasView) BackToBook(null,false);
             ReleaseAtlas();
+            SavePosition();
+            // Drop the historical register and page controls while only recording.
+            if (!preparing && journal != null) {
+                left.Children.Clear();
+                contents = null;
+                realm = null;
+                journal = null;
+                article.Content = null;
+                suspended = true;
+            }
             Hide();
             return;
         }
-        if (!exit && !damagedSettings) SavePosition();
-        if (recorder == null) return;
+        if (recorder == null) {
+            if (!exit && !damagedSettings) SavePosition();
+            return;
+        }
         e.Cancel = true;
         _ = Finish();
     }
@@ -73,7 +86,10 @@ sealed partial class JournalWindow
         try {
             if (example || damagedSettings || journal == null || journal.Entries.Length == 0) return;
             var last = journal.Entries[atlas != null && Content == atlas ? atlas.FrameIndex : index].Info;
-            options = options with { Last = options.Remember ? last.Id : null, Page = tab };
+            var current = local.Load(out bool damaged);
+            if (damaged) return;
+            options = current with { Last = current.Remember ? last.Id : null, Page = tab,
+                LastTip = current.Remember ? journal.Entries[^1].Info.Id : null };
             LocalFiles.Write(local.Settings,options);
         } catch (Exception e) { local.Log("Save preferences",e); }
     }
@@ -102,13 +118,13 @@ sealed partial class JournalWindow
                 item.Click += (_,_) => action();
                 commands.Items.Add(item);
             }
-            Item("Open Warband Chronicle", ShowBook);
-            Item("Recording status", () => { ShowBook(); RecordingMenu(); });
+            Item("Open Warband Chronicle", async () => await Reopen());
+            Item("Recording status", async () => { await Reopen(); RecordingMenu(); });
             Item(paused ? "Resume recording" : "Pause recording", async () => { paused = !paused; await RestartRecording(); });
             Item("Exit Warband Chronicle", () => _ = Finish());
             tray = new TrayIcon { Icon = Crest(), ToolTipText = paused ? "Chronicle · paused" : "Chronicle · recording",
                 Menu = commands, IsVisible = true };
-            tray.Clicked += (_,_) => ShowBook();
+            tray.Clicked += async (_,_) => await Reopen();
             if (!paused) {
                 recorder = new Recorder(profile,local,options,notice => Dispatcher.UIThread.Post(() => {
                     if (closed) return;

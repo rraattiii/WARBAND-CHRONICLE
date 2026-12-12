@@ -97,7 +97,10 @@ sealed partial class JournalWindow : Window
                 e.Handled = true;
             }
         };
+        bool initialized = false;
         Opened += async (_, _) => {
+            if (initialized) return;
+            initialized = true;
             if (Screens.ScreenFromWindow(this) is { } screen) {
                 Width = Math.Min(Width, screen.WorkingArea.Width / screen.Scaling - 18);
                 Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 48);

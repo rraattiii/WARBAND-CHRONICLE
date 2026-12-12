@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 record Preferences(string? Saves = null, string? Module = null, bool Recording = false, bool Tray = false,
     bool Notifications = true, bool Backups = false, string? Destination = null, int Keep = 0,
-    bool Remember = true, long? Last = null, int Page = 0, bool PlainMap = false)
+    bool Remember = true, long? Last = null, int Page = 0, bool PlainMap = false, long? LastTip = null)
 {
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
 }

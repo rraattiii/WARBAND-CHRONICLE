@@ -40,7 +40,7 @@ sealed partial class JournalWindow
                         throw;
                     }
                 });
-                if (closed || journal != selected) {
+                if (closed || suspended || journal != selected) {
                     result.Map.Dispose();
                     return;
                 }

@@ -79,7 +79,8 @@ sealed partial class JournalWindow
         var status = Text("",17,Wine);
         p.Children.Add(status);
         p.Children.Add(ActionButton("Save settings",async () => {
-            var updated = options with { Recording=record.IsChecked==true, Saves=saves, Module=module,
+            var updated = options with { Last = remember.IsChecked==true ? options.Last : null,
+                LastTip = remember.IsChecked==true ? options.LastTip : null, Recording=record.IsChecked==true, Saves=saves, Module=module,
                 Tray=hide.IsChecked==true, Notifications=notices.IsChecked==true, Backups=backups.IsChecked==true,
                 Destination=folder, Keep=keep, Remember=remember.IsChecked==true, PlainMap=plain.IsChecked==true };
             if (updated.Recording && (saves == null || module == null || !File.Exists(Path.Join(module,"item_kinds1.txt")))) {
