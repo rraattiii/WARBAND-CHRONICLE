@@ -1,67 +1,46 @@
 <h1 align="center">Warband Chronicle</h1>
 
-<p align="center"><em>A free campaign companion for Mount &amp; Blade: Warband.</em></p>
+<p align="center"><em>A free companion for Mount &amp; Blade: Warband that keeps a history of your campaign.</em></p>
 
-<p align="center">
-  <strong><a href="#how-to-use">Download for Windows</a></strong> ·
-  <a href="https://www.patreon.com/cw/Strelok933">Support on Patreon</a>
-  <br>
-  <em>Coming soon — currently in development.</em>
-</p>
+<p align="center"><strong>Windows beta in review</strong> · Public download coming after approval</p>
 
-[![Warband Chronicle showing twelve new recruits and the changes in wages, gold and experience between two saves](docs/screenshots/chronicle.jpg)](docs/screenshots/chronicle.jpg)
+Import a save to start your journal. Add another to see how your company, your fortune and the kingdoms of Calradia have changed. You can turn back to any recorded day or unfold the Atlas and watch the borders move.
 
-## What can it do?
+[![The Atlas of Calradia showing changes of allegiance in a fictional campaign](docs/screenshots/atlas.png)](docs/screenshots/atlas.png)
 
-Import a save after each session to build a journal of your travels through Calradia. Pick any entry to see what changed since the previous save.
+[Watch five fictional saves on the Atlas](docs/screenshots/atlas-playback.gif) · [Read the player’s guide](docs/player-guide.md)
 
-- **Chronicle** — Relive your campaign one save at a time.
-- **Character** — Follow your level, skills, renown and honour.
-- **Army** — Track soldiers, wounded troops, prisoners and weekly wages.
-- **Treasury** — See how your wealth changes and how long you can pay your company.
-- **Nobility** — Find out which lords like or dislike you and how their opinions change.
-- **Diplomacy** — Follow wars, truces and peace between kingdoms.
-- **Settlements** — Look up towns, castles and villages, see who holds them and follow your own fiefs.
-- **Atlas of Calradia** — Watch the borders shift as you move between recorded saves.
-- **Quests** — Check current objectives and revisit completed quests.
+The previews use fictional records. In your campaign, the Atlas places settlements at their recorded locations and estimates borders. A change between two saves tells you who took control, but it cannot tell you how or exactly when.
 
-## Atlas of Calradia
+## What can I do?
 
-Open **Realm → Atlas** to unfold the map at the selected journal entry. Choose a settlement to see its kingdom and its holder. **Play** steps through the saves on your chosen timeline. **Back to book** returns you to the same record.
+- **Chronicle** — Revisit a save, add a personal note or find the first time your journal recorded a milestone.
+- **Character** — Follow your skills, experience, renown and honour.
+- **Army** — Review troops, prisoners and weekly pay. Check morale and estimate how long your food will last.
+- **Treasury** — Follow your balance and see how many weeks of wages you can afford.
+- **Realm** — Follow wars and truces, look up lords and compare their holdings in the Royal Council.
+- **Atlas of Calradia** — Select a settlement, see who holds it and replay changes on one timeline.
+- **Quests** — Check objectives and revisit recorded outcomes.
+- **Exports** — Make a printable campaign book, save a text history or create a picture to share.
 
-[![Fictional campaign showing seven settlements changing kingdoms in the Atlas of Calradia](docs/screenshots/atlas.png)](docs/screenshots/atlas.png)
+## Getting started
 
-*This preview uses fictional settlements, terrain and campaign records.* In your campaign, Chronicle estimates borders from nearby settlements. Each save tells you who held a place at that moment. The map cannot show when or how it changed hands between saves.
+The first public ZIP will appear on [GitHub Releases](https://github.com/rraattiii/WARBAND-CHRONICLE/releases) after review. The current **0.9.0-beta.1** candidate is unsigned. It includes the .NET runtime and needs no installer, account or administrator access in normal use.
 
-## How to use
+1. Extract the Windows x64 ZIP and double-click **WarbandChronicle.exe**.
+2. Choose **Find my saves**, or try **Explore a fictional campaign** without a save.
+3. Select a **Warband Native 1.174** single-player save, confirm the game folder and name your campaign.
+4. Import another save when you’re ready. If you reloaded an older game, choose the entry you continued from to keep both timelines.
 
-The first Windows download will appear on the [Releases page](https://github.com/rraattiii/WARBAND-CHRONICLE/releases). You’ll need **64-bit Windows** and a single-player save from **Warband Native 1.174**. Mods are currently unsupported.
+Chronicle looks for your saves and Native files automatically. You can also choose the folders yourself. Mods, older versions and other operating systems are outside the supported configuration.
 
-1. Download **WarbandChronicle-win-x64.zip** from Releases.
-2. Right-click the ZIP and choose **Extract All**.
-3. Open the extracted folder and double-click **WarbandChronicle.exe**.
-4. Choose **Import Save**, select your campaign’s `.sav` file and confirm the import.
-5. Start exploring. Select an entry on the left to revisit an earlier save.
+## What happens to my saves?
 
-Chronicle looks for your save folder and the game’s Native files automatically. If it misses either one, use **Select save** or **Native folder** to browse to it.
+Chronicle reads your saves without changing them or accessing game memory. History stays in local application data on your PC. The app works offline, with no ads or telemetry.
 
-<details>
-<summary>Where are my saves and game files?</summary>
+**Automatic recording is optional.** Keep Chronicle running, select the save folder and link a numbered slot to continue one timeline. Unfamiliar saves wait for review. Unlink before reloading an earlier game. Rapid overwrites can leave gaps and the journal cannot reconstruct missed saves.
 
-- **Saves** usually live in `Documents\Mount&Blade Warband Savegames\Native`.
-- **Native files** are in `MountBlade Warband\Modules\Native` inside your game installation. Select the folder that contains `module.ini`.
-
-</details>
-
-The ZIP includes the .NET runtime. You can run it without an installer, command line or GitHub account. Normal use requires no administrator permissions.
-
-## Is it safe?
-
-- Chronicle reads your saves without changing them.
-- It never accesses game memory.
-- Your campaign history stays on your computer.
-- The app works offline without an account.
-- It’s completely free, with no ads or telemetry.
+**Recovery copies are a separate option.** Enable backups and choose a local folder with enough space. Chronicle can verify a copy and export it to a safe location. The journal alone cannot restore your game.
 
 ## Screenshots
 
@@ -72,6 +51,10 @@ These screenshots show the desktop app with a fictional campaign. Select any ima
 | [![Campaign timeline and company ledger](docs/screenshots/chronicle.jpg)](docs/screenshots/chronicle.jpg) | [![Character attributes, standing and experience](docs/screenshots/character.jpg)](docs/screenshots/character.jpg) | [![Company roll, weekly pay and prisoners](docs/screenshots/army.jpg)](docs/screenshots/army.jpg) |
 | **Treasury** | **Realm** | **Quests** |
 | [![Denars and wages over five saves](docs/screenshots/treasury.jpg)](docs/screenshots/treasury.jpg) | [![Diplomatic relations among six kingdoms](docs/screenshots/realm.jpg)](docs/screenshots/realm.jpg) | [![Active objectives and a completed quest](docs/screenshots/quests.jpg)](docs/screenshots/quests.jpg) |
+
+| Morale | Royal Council |
+| :---: | :---: |
+| [![Company morale in the fictional example](docs/screenshots/morale.png)](docs/screenshots/morale.png) | [![Comparing vassals in the fictional kingdom](docs/screenshots/council.png)](docs/screenshots/council.png) |
 
 ## Support development
 

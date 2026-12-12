@@ -1,12 +1,12 @@
 # Warband Chronicle technical guide
 
-[Back to the project page](../README.md)
+[Back to the project page](../README.md) · [Beta architecture and validation](beta.md) · [Player guide](player-guide.md)
 
 Run build and test commands from the repository root. The examples use PowerShell and the .NET 10 SDK.
 
 ## Build the Windows ZIP
 
-Run `.\tools\Build-Windows.ps1` to create `Desktop\bin\Windows\WarbandChronicle-win-x64.zip`. Use `-Destination` to choose another output folder. The script publishes a self-contained Windows x64 application, assembles the ZIP from an explicit list of files and prints the SHA-256 hash. It does not publish a GitHub release.
+Run `.\tools\Build-Windows.ps1` to create `Desktop\bin\Windows\WarbandChronicle-0.9.0-beta.1-win-x64.zip`. Use `-Destination` to choose another output folder. The script publishes a self-contained Windows x64 application, assembles the ZIP from an explicit list of files and prints the SHA-256 hash. It does not publish a GitHub release.
 
 Extract the ZIP before starting the app. Keep `Assets` and `Licenses` beside the executable. On first run the .NET host unpacks native libraries under the user's temporary directory. The app stores campaign history separately in local application data. Rebuild the archive with an up-to-date SDK to include runtime fixes.
 
@@ -28,7 +28,7 @@ $app = '.\Desktop\bin\Release\net10.0\win-x64\WarbandChronicle.exe'
 & $app --db trial
 ```
 
-The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop starts at the newest entry on a single timeline. When a choice is needed, select a campaign or timeline. Click **Native campaign ▾** or the character name on the left page to change campaigns. With multiple branches, **Choose timeline** shows the endpoints with dates, party sizes and balances. Use the bottom buttons to switch pages without changing saves.
+The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop can remember the last selection. A new profile with one timeline starts at its newest entry. When a choice is needed, select a campaign or timeline. Click **Native campaign ▾** or the character name on the left page to change campaigns. With multiple branches, **Choose timeline** shows the endpoints with dates, party sizes and balances. Use the bottom buttons to switch pages without changing saves.
 
 - **Chronicle** compares each save with its recorded parent. Use the entries on the left, the earlier and later buttons or the left and right arrow keys to navigate.
 - **Character** shows the character sheet, skills grouped by attribute, proficiencies and progression through the selected save. Changes compare adjacent entries with data for the same field.
@@ -133,7 +133,7 @@ Numeric changes include both endpoints and the signed delta. `observed` covers s
 
 The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
 
-SQLite tracks the schema in `PRAGMA user_version`. Opening an older profile upgrades it to version 5 in one transaction. Version 2 added nullable `character_json`. Version 3 added a register readiness marker and a `nobles` table keyed by snapshot and troop number. Version 4 adds `kingdoms` and `diplomacy` keyed by snapshot and faction numbers. It reuses the noble register for membership and saves the player's affiliation and compact political changes alongside each entry. Version 5 adds a settlement register keyed by snapshot and Native party code, a compact transfer list and compressed troop rolls shared by SHA-256. Each save keeps its own figures. Restoring an exact match also refreshes comparisons with its parent and direct children. Old entries keep their original data and ancestry. Missing data stays unknown. Earlier releases cannot open a version 5 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
+SQLite tracks the schema in `PRAGMA user_version`. Opening an older profile upgrades it to version 6 in one transaction. Version 2 added nullable `character_json`. Version 3 added a register readiness marker and a `nobles` table keyed by snapshot and troop number. Version 4 adds `kingdoms` and `diplomacy` keyed by snapshot and faction numbers. It reuses the noble register for membership and saves the player's affiliation and compact political changes alongside each entry. Version 5 adds a settlement register keyed by snapshot and Native party code, a compact transfer list and compressed troop rolls shared by SHA-256. Version 6 adds nullable provisions, a signature key and personal notes to snapshots, plus an archive flag on campaigns. Each save keeps its own figures. Restoring an exact match also refreshes comparisons with its parent and direct children. Old entries keep their original data and ancestry. Missing data stays unknown. Earlier releases cannot open a version 6 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
 
 For older entries choose **Import Save** and **Restore missing details from the original save** in the existing campaign. The CLI equivalent is shown below. Both require the original bytes and refuse an unmatched hash. A normal duplicate import can also fill missing details. Neither path replaces known values, changes the timestamp or moves a snapshot. Without an original, missing details stay unknown. `summary` includes the available character record, XP progress and treasury. `history` and `compare` report character changes in `observed.character`.
 
@@ -141,7 +141,7 @@ For older entries choose **Import Save** and **Restore missing details from the 
 dotnet $cli reprocess $slot --native $native --campaign Journey
 ```
 
-Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The save bytes, path and game log are excluded. Imports are manual. Keep saves, databases, personal paths and private exports out of Git. The synthetic tests use a disposable database profile and temporary fixtures.
+Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The SQLite journal excludes the save bytes, source path and game log. Desktop recording is optional. Keep saves, databases, personal paths and private exports out of Git. The synthetic tests use a disposable database profile and temporary fixtures.
 
 ## Native field interpretation
 
@@ -207,4 +207,4 @@ Successive Native 1.174 saves passed structural and before/after SHA-256 checks.
 
 Full health matched the game. One earlier partial-health observation differed from the percentage calculated from the saved hit points. Recheck it with a paused, same-instant observation and save before changing the formula.
 
-Balance deltas measure net change. Automatic campaign identification and mods remain outside the supported scope.
+Balance deltas measure net change. Unattended matching requires an explicit slot association. Mods remain outside the supported scope.

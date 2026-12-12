@@ -1,6 +1,6 @@
 # Atlas of Calradia
 
-This standalone review harness exercises the shared controls in `Desktop/Atlas`. Players open **Realm → Atlas** in the desktop journal. Only this harness creates a fictional history. Keep its output in a separate folder because the two projects use the same assembly name for Chronicle’s shared resources and internal APIs. The existing .NET 10 and Avalonia projects provide all runtime dependencies.
+This standalone review harness exercises the shared controls in `Desktop/Atlas`. Players open **Realm → Atlas** in the desktop journal. The desktop’s fictional journal uses original geography. This harness can also generate a test timeline from local settlements. Keep its output in a separate folder because the two projects use the same assembly name for Chronicle’s shared resources and internal APIs. The existing .NET 10 and Avalonia projects provide all runtime dependencies.
 
 ## Launch
 
@@ -28,6 +28,6 @@ The map assumes stable Native geography. Water and relief come from the local te
 
 ## Local verification
 
-Append `--verify "$privateOutput"` to the launch command to exercise the populated Native validation profile. Checks include marker placement, empty terrain, search, controls, filtered playback, synthetic timelines up to 1,000 records and offscreen rendering at five resolutions and three scales. The 1,000-record check exercises the viewer in memory. It does not benchmark importing 1,000 saves.
+Append `--verify "$privateOutput"` to the launch command to exercise the populated Native validation profile. Checks include marker placement, empty terrain, search, controls, filtered playback, synthetic timelines up to 5,000 records and offscreen rendering at five resolutions and three scales. The 5,000-record check exercises the viewer in memory. It does not benchmark importing 1,000 saves.
 
 Use a different output directory and add `--capture-steps` to record timed application frames during automated example playback. Encoding takes place outside Chronicle. Keep all captures, histories and logs private.
