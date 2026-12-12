@@ -19,11 +19,13 @@ sealed partial class RealmPage
             Body.Children.Add(Text("This settlement is missing from the selected save."));
             return;
         }
-        var line = Grid("*,Auto");
+        var line = Grid("*,Auto,Auto");
         line.Place(Text($"{s.Kind}   ·   {s.Status ?? "Status unknown"}", 19, Wine, true));
+        line.Place(Link(Text("View on Atlas  ›     ", 18, Blue, true), "View on Atlas",
+            () => Ready = showAtlas(s.Code)), 1);
         line.Place(Sections(["Overview", "Garrison", "History"], detailTab, n => {
             detailTab = n; PlaceDetail(visits);
-        }), 1);
+        }), 2);
         Body.Children.Add(line);
         Body.Children.Add(DoubleRule());
         if (detailTab == 1) { Garrison(s); return; }

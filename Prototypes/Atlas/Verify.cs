@@ -13,8 +13,9 @@ namespace WarbandChronicle;
 
 static class Verify
 {
-    public static void Run(AtlasWindow w, Preview data, Relief map, string? terrain, string output, bool playback)
+    public static void Run(AtlasView w, Preview data, Relief map, string? terrain, string output, bool playback)
     {
+        var host = new Window { Content = w };
         Directory.CreateDirectory(output);
         var lines = new List<string>();
         static void Check(bool ok,string description) {
@@ -36,7 +37,7 @@ static class Verify
             for(int i=0;i<2;i++) {
                 foreach(var child in c.GetVisualDescendants().OfType<Control>().Reverse()) child.InvalidateMeasure();
                 c.InvalidateMeasure();
-                w.Measure(size);w.Arrange(new Rect(size));w.UpdateLayout();
+                host.Measure(size);host.Arrange(new Rect(size));host.UpdateLayout();
                 c.Measure(size);c.Arrange(new Rect(size));
                 if(!playback) Dispatcher.UIThread.RunJobs();
             }
@@ -131,7 +132,7 @@ static class Verify
         w.ApplyTemplate();
         using var buffer=new RenderTargetBitmap(new PixelSize(1366,768),new Vector(96,96));
         void Draw() {
-            w.Measure(dims);w.Arrange(new Rect(dims));w.UpdateLayout();
+            host.Measure(dims);host.Arrange(new Rect(dims));host.UpdateLayout();
             view.Measure(dims);view.Arrange(new Rect(dims));
             Dispatcher.UIThread.RunJobs();
             buffer.Render(view);
@@ -165,7 +166,7 @@ static class Verify
         }
         Measure("Switch and draw",14,i=>{w.Go(i%7);Draw();});
         Measure("Select and draw",10,i=>{w.Select(w.Current.Locations[i]);Draw();});
-        Measure("Name filter",50,i=>AtlasWindow.Search(w.Current,i%2==0?"a":"ir"));
+        Measure("Name filter",50,i=>AtlasView.Search(w.Current,i%2==0?"a":"ir"));
         Measure("Display search",6,i=>{w.Find();Draw();Click("Close search");});
         for(int j=1;j<=4;j++) {
             for(int i=0;i<7;i++){w.Go(i);Draw();}
@@ -238,7 +239,7 @@ static class Verify
         Capture("08-Settlement-Search");
         Capture("Check-Search-125",1366,768,1.25);
         Capture("Check-Search-150",1150,710,1.5);
-        var results=AtlasWindow.Search(w.Current,"AR");
+        var results=AtlasView.Search(w.Current,"AR");
         w.MoveTo(1);
         w.Choose(1);
         Check(w.FrameIndex==saved && w.Chosen==results[1].Code,"search selection");
@@ -314,14 +315,14 @@ static class Verify
         var unknown=centre with {OwnerName=null,Lord=null,OwnerCode=null,FactionId=null,Kingdom=null};
         var vacant=centre with {OwnerName=null,Lord=-1,OwnerCode=null};
         var player=centre with {OwnerName=null,Lord=0,OwnerCode="player"};
-        Check(AtlasWindow.Holder(vacant)=="Unassigned" && AtlasWindow.Holder(unknown)=="Unknown" &&
-            AtlasWindow.Holder(player)=="You" && Transfer.Between([unknown],[player]).Length==0 &&
+        Check(AtlasView.Holder(vacant)=="Unassigned" && AtlasView.Holder(unknown)=="Unknown" &&
+            AtlasView.Holder(player)=="You" && Transfer.Between([unknown],[player]).Length==0 &&
             Transfer.Between([player],[vacant]).Length==1 && Transfer.Between([vacant],[player]).Length==1 &&
             Transfer.Between([centre],[centre with {Prosperity=0,Garrison=0}]).Length==0,"ownership evidence");
         var longPlace=centre with {Name="Castle of the Northern Mountain Pass",OwnerName="Count Alaric of the Far Eastern Marches",Status="Under siege"};
         var extra=longPlace with {Code="hidden_atlas_key",OwnerCode=null,Lord=-1};
         var test=new Sheet(template,[longPlace,extra],real[0].Kingdoms,[]);
-        Check(AtlasWindow.Search(test,"hidden_atlas_key").Length==0 && AtlasWindow.Search(test,"MOuntain").Length==2,"display names");
+        Check(AtlasView.Search(test,"hidden_atlas_key").Length==0 && AtlasView.Search(test,"MOuntain").Length==2,"display names");
         var playerKingdom=real[0].Kingdoms[0] with {Id=99,Code=Kingdom.Supporters,Name="The Northern Marches",State=0};
         var fallen=playerKingdom with {Id=100,Code="fallen",State=1};
         var unusual=new Sheet(template,[longPlace with {FactionId=99,Kingdom=playerKingdom.Name}],[playerKingdom,fallen],[]);

@@ -7,7 +7,7 @@ using static WarbandChronicle.Ink;
 
 namespace WarbandChronicle;
 
-sealed partial class AtlasWindow
+sealed partial class AtlasView
 {
     readonly Grid finder=new() {
         Width=562,Margin=new Thickness(0,35,0,0),
@@ -59,6 +59,7 @@ sealed partial class AtlasWindow
 
     void CloseFind()
     {
+        if(finder.IsVisible) Focus();
         finder.IsVisible=false;
         query.Text="";
         results=[];

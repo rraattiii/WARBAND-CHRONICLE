@@ -34,7 +34,7 @@ public sealed partial class App : Application
             if (output != null) {
                 app.SetupWithoutStarting();
                 Prepare();
-                Verify.Run(new AtlasWindow(data,map),data,map,Option("--terrain"),output,args.Contains("--capture-steps"));
+                Verify.Run(new AtlasView(data.Real, map, example: data.Demo),data,map,Option("--terrain"),output,args.Contains("--capture-steps"));
                 return 0;
             }
             app.StartWithClassicDesktopLifetime(args);
@@ -72,7 +72,11 @@ public sealed partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
             Prepare();
-            desktop.MainWindow = new AtlasWindow(data,map);
+            desktop.MainWindow = new Window {
+                Title = "Warband Chronicle · Atlas review", Width = 1360, Height = 800,
+                Content = new AtlasView(data.Real, map, example: data.Demo),
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
         }
         base.OnFrameworkInitializationCompleted();
     }

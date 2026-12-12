@@ -85,6 +85,22 @@ sealed partial class HistoryStore
         return true;
     }
 
+    // Atlas needs just the political register, without diplomacy or the noble roll.
+    public Kingdom[] KingdomsAt(long id, SqliteTransaction? tx = null)
+    {
+        var kingdoms = new List<Kingdom>();
+        using var cmd = Command("""
+            SELECT faction_id, code, name, colour, renamed, state, leader, marshal
+            FROM kingdoms WHERE snapshot_id = $id ORDER BY faction_id
+            """, tx);
+        cmd.Parameters.AddWithValue("$id", id);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            kingdoms.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), (uint)r.GetInt64(3),
+                r.GetBoolean(4), Number(r,5), Number(r,6), Number(r,7)));
+        return kingdoms.ToArray();
+    }
+
     public RealmState? GetRealm(long id)
     {
         using var tx = db.BeginTransaction(deferred: true);
@@ -109,14 +125,7 @@ sealed partial class HistoryStore
             affiliation = (int?)Number(r, 0);
             player = r.GetString(1);
         }
-        var kingdoms = new List<Kingdom>();
-        using (var r = Query("""
-            SELECT faction_id, code, name, colour, renamed, state, leader, marshal
-            FROM kingdoms WHERE snapshot_id = $id ORDER BY faction_id
-            """))
-            while (r.Read())
-                kingdoms.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), (uint)r.GetInt64(3),
-                    r.GetBoolean(4), Number(r,5), Number(r,6), Number(r,7)));
+        var kingdoms = KingdomsAt(id, tx);
         var active = kingdoms.Where(k => k.Active == true).Select(k => k.Id).ToHashSet();
         var pairs = new List<DiplomaticPair>();
         using (var r = Query("""
@@ -138,7 +147,7 @@ sealed partial class HistoryStore
             while (r.Read())
                 members.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetInt32(3),
                     Noble.IsActive(Number(r,4))));
-        return new(affiliation, player, kingdoms.ToArray(), pairs.ToArray(), members.ToArray());
+        return new(affiliation, player, kingdoms, pairs.ToArray(), members.ToArray());
     }
 
     public List<PoliticalInterval> PoliticalHistory(long id)

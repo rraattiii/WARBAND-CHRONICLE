@@ -81,7 +81,7 @@ static class Ink
 
     public static ScrollViewer Scroll(Control body) => new() {
         Content = body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        VerticalScrollBarVisibility = ScrollBarVisibility.Auto, AllowAutoHide = false
     };
 
     public static Border Rule() => new() { Height = 1, Background = Hairline, VerticalAlignment = VerticalAlignment.Center };

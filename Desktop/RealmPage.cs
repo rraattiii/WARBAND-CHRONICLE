@@ -7,7 +7,7 @@ using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
-sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
+sealed partial class RealmPage(Window owner, string? profile, Action scrollHome, Func<string?, Task> showAtlas)
 {
     readonly NobilityPage nobles = new(owner, profile, scrollHome);
     Entry[] entries = [];
@@ -26,6 +26,12 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         placePage = placePage * placeSize / next;
         placeSize = next;
         if (section == 3 && placeRows.Parent == Body) DrawPlaces();
+    }
+
+    public void FromAtlas(Settlement place, bool holder)
+    {
+        if (holder) Open(2, holder: place);
+        else SelectPlace(place.Code);
     }
 
     public void OpenSettlements() => section = 3;
@@ -94,14 +100,16 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         scrollHome();
         var header = Grid("Auto,*");
         header.Margin = new Thickness(0, 0, 0, 6);
-        var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements"], section, n => {
+        var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements", "Atlas"], section, n => {
+            if (n == 4) { Ready = showAtlas(null); return; }
             if (n == 3) placeCode = null;
             Open(n);
         });
-        tabs.Spacing = 8;
+        tabs.Spacing = 6;
         header.Place(tabs);
         if (section != 2) {
-            var stamp = Caps($"{Entry.Date(Current)}   ✦   {Current.CampaignTime}", size: 17);
+            var stamp = Caps(Current.CampaignTime, size: 17);
+            ToolTip.SetTip(stamp, $"{Entry.Date(Current)}   ✦   {Current.CampaignTime}");
             stamp.TextAlignment = TextAlignment.Right;
             header.Place(stamp, 1);
         }

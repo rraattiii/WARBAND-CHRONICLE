@@ -11,10 +11,12 @@ using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
-sealed partial class AtlasWindow : Window
+sealed partial class AtlasView : UserControl
 {
     internal const double PageWidth = 1360, PageHeight = 800;
-    readonly Preview data;
+    readonly Timeline real, demo;
+    readonly Action<Settlement?, bool>? returnToBook;
+    readonly ScrollViewer register;
     readonly Relief map;
     readonly bool terrain;
     readonly StackPanel ledger = new();
@@ -42,21 +44,15 @@ sealed partial class AtlasWindow : Window
     static readonly IBrush Leather = Brush.Parse("#502415");
     static readonly IBrush Trim = Brush.Parse("#B9955F");
 
-    public AtlasWindow(Preview data, Relief map)
+    public AtlasView(Timeline history, Relief map, int start=0, Action<Settlement?, bool>? back=null,
+                     Timeline? example=null)
     {
-        this.data = data;
-        this.map = map;
-        terrain = map.HasTerrain;
-        Title = "Warband Chronicle · Atlas of Calradia · Isolated preview";
-        Width = PageWidth; Height = PageHeight;
-        MinWidth = 720; MinHeight = 390;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Opened += (_,_) => {
-            if (Screens.ScreenFromWindow(this) is { } s) {
-                Width = Math.Min(Width,s.WorkingArea.Width/s.Scaling-18);
-                Height = Math.Min(Height,s.WorkingArea.Height/s.Scaling-48);
-            }
-        };
+        real=history;
+        demo=example ?? new(true,[]);
+        returnToBook=back;
+        this.map=map;
+        terrain=map.HasTerrain;
+        Focusable=true;
         var background = new ImageBrush(BookArt.Wood) { Stretch = Stretch.Fill };
         Background = background;
         stage.Width = PageWidth;stage.Height = PageHeight;
@@ -66,7 +62,7 @@ sealed partial class AtlasWindow : Window
                 VerticalAlignment=VerticalAlignment.Center }}
         };
         stage.Place(HeadingBar());
-        Path = data.Demo;
+        Path = demo;
         Chart = new Chart(Select, v=>hint.Text = v ?? fact);
         sheet.Place(new Image { Source = BookArt.DialogPaper, Stretch=Stretch.Fill },1);
         sheet.Place(new Border { Background = new LinearGradientBrush {
@@ -79,7 +75,9 @@ sealed partial class AtlasWindow : Window
         sheet.Place(edge);
         var page=Ink.Grid(rows:"*,Auto");
         page.Margin=new Thickness(22,9,20,7);
-        page.Place(Scroll(ledger));
+        register=Scroll(ledger);
+        register.Margin=new Thickness(0,0,0,7);
+        page.Place(register);
         page.Place(Legend(),row:1);
         sheet.Place(page,1);
         sheet.Place(FindPanel());
@@ -128,7 +126,7 @@ sealed partial class AtlasWindow : Window
         foot.Place(middle,2);
         stage.Place(foot,row:2);
         clock.Tick+=(_,_)=>Advance();
-        Closed+=(_,_)=>clock.Stop();
+        DetachedFromVisualTree+=(_,_)=>clock.Stop();
         AddHandler(KeyDownEvent,(_,e)=>{
             if(finder.IsVisible) { FindKey(e);return; }
             if(e.Key==Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { Find();e.Handled=true;return; }
@@ -140,12 +138,28 @@ sealed partial class AtlasWindow : Window
                 case Key.End: Go(Path.Sheets.Length-1); break;
                 case Key.Add: case Key.OemPlus: Chart.Magnify(1.25); break;
                 case Key.Subtract: case Key.OemMinus: Chart.Magnify(.8); break;
-                case Key.Escape: Stop(); focus=null; chosen=null; Paint(); break;
+                case Key.Escape:
+                    if(returnToBook!=null) Leave();
+                    else { Stop(); focus=null; chosen=null; Paint(); }
+                    break;
                 default: return;
             }
             e.Handled = true;
         },Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        Switch(data.Real.Last<0 && data.Demo.Last>=0);
+        LoadTimeline(real.Last<0 && demo.Last>=0 ? demo : real,start);
+    }
+
+    internal void Resume(int at, string? code)
+    {
+        if(at!=FrameIndex)Go(at);
+        if(code!=null && Current.Index.TryGetValue(code,out var place))Select(place);
+    }
+
+    internal void Leave(Settlement? place=null, bool holder=false)
+    {
+        Stop();
+        CloseFind();
+        returnToBook?.Invoke(place,holder);
     }
 
     static Button KeyButton(string label, Action action)
@@ -164,7 +178,8 @@ sealed partial class AtlasWindow : Window
             Effect=new DropShadowEffect { OffsetX=1,OffsetY=2,BlurRadius=3 } };
         var crest=BookArt.Crest();crest.Width=29;crest.Height=38;
         title.Children.Add(crest);
-        title.Children.Add(Caps("Warband Chronicle",Gold,25,1.6));
+        if(returnToBook==null)title.Children.Add(Caps("Warband Chronicle",Gold,25,1.6));
+        else title.Children.Add(Link(Text("‹ Back to book",21,Gold,true),"Back to book",()=>Leave()));
         title.Children.Add(Text("✦",15,Trim));
         title.Children.Add(Caps("Atlas of Calradia",Gold,23,1.4));
         header.Place(title);
@@ -192,10 +207,10 @@ sealed partial class AtlasWindow : Window
 
     internal void Switch(bool synthetic)
     {
-        LoadTimeline(synthetic ? data.Demo : data.Real);
+        LoadTimeline(synthetic ? demo : real);
     }
 
-    internal void LoadTimeline(Timeline path)
+    internal void LoadTimeline(Timeline path,int start=0)
     {
         Stop();
         CloseFind();
@@ -203,7 +218,7 @@ sealed partial class AtlasWindow : Window
         ChangesOnly=false;
         focus=null;chosen=null;
         Chart.Magnify(0);
-        Go(0);
+        Go(start);
     }
 
     int EndIndex => ChangesOnly && Path.Events.Length>0 ? Path.Events[^1] : Path.Last;
@@ -291,19 +306,20 @@ sealed partial class AtlasWindow : Window
             fact=$"{Count(Current.Locations.Length,"settlement")}   ·   {Count(Current.Kingdoms.Count(k=>k.Active==true),"active kingdom")}";
         if(FrameIndex>0 && Path.Sheets[FrameIndex-1].Locations.Length==0) fact="No earlier settlement information.";
         Chart.Load(Current,map.Draw(Current,focus),chosen,focus);
+        register.ScrollToHome();
         ledger.Children.Clear();
         TimelineStrip();
         if(Path.Last<0) {
             ledger.Children.Add(Heading("My campaign",27));
             ledger.Children.Add(Text("No saves recorded. Open a campaign with settlement records to see its history.",19));
-            if(data.Demo.Last>=0) ledger.Children.Add(Link(Text("Example campaign",19,Blue,true),"Example campaign",()=>Switch(true)));
+            if(demo.Last>=0) ledger.Children.Add(Link(Text("Example campaign",19,Blue,true),"Example campaign",()=>Switch(true)));
             return;
         }
-        if(data.Demo.Last>=0 && data.Real.Last>=0) {
+        if(demo.Last>=0 && real.Last>=0) {
             var tabs=Sections(["My campaign","Example campaign"],Path.Synthetic?1:0,i=>Switch(i==1));
             tabs.HorizontalAlignment=HorizontalAlignment.Center;
             ledger.Children.Add(tabs);
-        } else ledger.Children.Add(Caps(Path.Synthetic?"Example campaign":"My campaign"));
+        } else if (returnToBook==null) ledger.Children.Add(Caps(Path.Synthetic?"Example campaign":"My campaign"));
         var title = Ink.Grid("*,Auto");
         title.Margin=new Thickness(0,2,0,2);
         var date=Heading(Date(Current.Info.CampaignDate),29);
@@ -344,7 +360,7 @@ sealed partial class AtlasWindow : Window
             foreach (var kind in new[]{"Town","Castle","Village"}) {
                 int Total(Sheet page) => page.Locations.Count(s=>s.FactionId==k.Id && s.Kind==kind);
                 int count=Total(Current);
-                int diff=FrameIndex==0 ? 0 : count-Total(Path.Sheets[FrameIndex-1]);
+                int diff=FrameIndex==0 || Path.Sheets[FrameIndex-1].Locations.Length==0 ? 0 : count-Total(Path.Sheets[FrameIndex-1]);
                 var value=Text(Digits(count),17,Brown,true,23);
                 if(diff!=0) value.Inlines!.Add(new Avalonia.Controls.Documents.Run(" ("+Signed(diff)+")") {
                     FontSize=14, Foreground=diff>0 ? Brush.Parse("#2B5626") : Wine
@@ -428,12 +444,18 @@ sealed partial class AtlasWindow : Window
         }
         ledger.Children.Add(row);
         string subtitle=s.Kind+(s.BoundName==null?"":$"   ·   Bound to {s.BoundName}");
-        ledger.Children.Add(Text(subtitle,17,Wine,true,22));
+        var actions=Ink.Grid("*,Auto");
+        actions.Place(Text(subtitle,17,Wine,true,22));
+        if(returnToBook!=null)
+            actions.Place(Link(Text("Settlement details ›",17,Blue,true),"Settlement details",()=>Leave(s)),1);
+        ledger.Children.Add(actions);
         void Field(string name,string? now,string? old=null) {
             var g=Ink.Grid("110,*");
             g.Place(Caps(name,size:16));
             string value=now==null ? "Unknown" : old!=null && old!=now ? $"{old}  →  {now}" : now;
-            g.Place(Text(value,17,now==null?Blue:Brown,true,23),1);
+            if(name=="Holder" && returnToBook!=null && s.Ownership=="Noble")
+                g.Place(Link(Text(value+"  ›",17,Blue,true,23),"Holder profile",()=>Leave(s,true)),1);
+            else g.Place(Text(value,17,now==null?Blue:Brown,true,23),1);
             ledger.Children.Add(g);
             ledger.Children.Add(Rule());
         }

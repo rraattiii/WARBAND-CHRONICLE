@@ -18,7 +18,7 @@
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" PrivateAssets="all" ExcludeAssets="all" />
-    <Compile Include="../../Desktop/Ink.cs;../../Desktop/BookArt.cs;../../Desktop/JournalText.cs" />
+    <Compile Include="../../Desktop/Atlas/*.cs;../../Desktop/Ink.cs;../../Desktop/BookArt.cs;../../Desktop/JournalText.cs" />
     <AvaloniaXaml Include="../../Desktop/App.axaml" Link="App.axaml" />
     <AvaloniaResource Include="../../Desktop/Assets/*.ttf;../../Desktop/Assets/*.jpg;../../Desktop/Assets/crest.svg"
                       Link="Assets/%(Filename)%(Extension)" />

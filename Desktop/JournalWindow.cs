@@ -35,11 +35,12 @@ sealed partial class JournalWindow : Window
 
     bool startInRegister;
 
-    public JournalWindow(string? profile, bool settlements = false)
+    public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false)
     {
         this.profile = profile;
         startInRegister = settlements;
-        if (settlements) tab = 4;
+        if (settlements || openAtlas) tab = 4;
+        Closed += (_, _) => { closed = true; ReleaseAtlas(); };
         Title = "Warband Chronicle";
         Width = 1366;
         Height = 768;
@@ -80,10 +81,11 @@ sealed partial class JournalWindow : Window
             if (tab == 4) realm?.FitDirectory(e.NewSize.Height);
         };
         right.Place(turnPage, row: 1);
-        Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
+        Content = book = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
         Resize(new Size(Width, Height));
         SizeChanged += (_, e) => Resize(e.NewSize);
         KeyDown += (_, e) => {
+            if (preparing || Content != book) return;
             if (e.Source is not TextBox && journal?.Entries.Length > 0 && e.Key is Key.Left or Key.Right) {
                 Select(Math.Clamp(index + (e.Key == Key.Left ? -1 : 1), 0, journal.Entries.Length - 1));
                 e.Handled = true;
@@ -95,6 +97,7 @@ sealed partial class JournalWindow : Window
                 Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 48);
             }
             await Load(null);
+            if (openAtlas) await OpenAtlas(null);
         };
     }
 
@@ -120,7 +123,7 @@ sealed partial class JournalWindow : Window
         double next = Math.Clamp(layout.Width * .035, 34, 56);
         if (Math.Abs(next - titleSize) > .5) {
             titleSize = next;
-            RenderPage();
+            if (Content == book) RenderPage();
         }
     }
 
@@ -201,6 +204,7 @@ sealed partial class JournalWindow : Window
                 if (chosen != null) data = await Task.Run(() => Journal.Read(profile, data.Label, chosen.Id));
                 else if (journal != null) return;
             }
+            ReleaseAtlas();
             journal = data;
             ShowJournal(position);
         } catch (Exception e) {
@@ -371,7 +375,7 @@ sealed partial class JournalWindow : Window
         for (int i = 0; i < sections.Count; i++)
             sections[i].Classes.Set("selected", i == tab);
         if (tab == 4) {
-            realm ??= new RealmPage(this, profile, article.ScrollToHome);
+            realm ??= new RealmPage(this, profile, article.ScrollToHome, OpenAtlas);
             if (startInRegister) {
                 realm.OpenSettlements();
                 startInRegister = false;
