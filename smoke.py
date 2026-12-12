@@ -299,6 +299,15 @@ with tempfile.TemporaryDirectory() as folder:
         assert ingest(full)['characterUpdated']
         other = ingest(full, group='Other')['snapshotId']
         assert other != a and b'same campaign' in cli('compare', a, other, code=1)
+        variables = module / 'variables.txt'
+        definitions = variables.read_bytes()
+        variables.unlink()
+        ingest(special, group='Partial')
+        assert cli('nobility', 'Partial')['unknown'] == 2
+        variables.write_bytes(definitions)
+        restored = cli('reprocess', path, *args, '--campaign', 'Partial')
+        assert restored['characterUpdated'] and restored['noblesUpdated'] and not restored['imported']
+        assert cli('nobility', 'Partial')['unknown'] == 0
         with closing(sqlite3.connect(database)) as db:
             assert db.execute('PRAGMA user_version').fetchone() == (3,)
             assert db.execute('SELECT COUNT(*) FROM nobles WHERE snapshot_id=?', (a,)).fetchone() == (2,)

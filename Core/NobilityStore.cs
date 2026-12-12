@@ -48,7 +48,34 @@ sealed partial class HistoryStore
     {
         using var check = Command("SELECT nobility_ready FROM snapshots WHERE id = $id", tx);
         check.Parameters.AddWithValue("$id", snapshotId);
-        if (check.ExecuteScalar() is long) return false;
+        if (check.ExecuteScalar() is long) {
+            // A first import without variables.txt can leave honour-dependent relations unknown.
+            // Only restore missing results from the same identity and recorded inputs.
+            using var missing = Command("""
+                SELECT troop_id FROM nobles WHERE snapshot_id = $id AND relation IS NULL
+                """, tx);
+            missing.Parameters.AddWithValue("$id", snapshotId);
+            var ids = new HashSet<int>();
+            using (var reader = missing.ExecuteReader())
+                while (reader.Read()) ids.Add(reader.GetInt32(0));
+            if (ids.Count == 0) return false;
+            using var restore = Command("""
+                UPDATE nobles SET relation = $value WHERE snapshot_id = $id AND troop_id = $troop
+                AND code = $code AND base_relation = $base AND reputation = $rep AND relation IS NULL
+                """, tx);
+            int updates = 0;
+            foreach (var n in nobles.Where(n => n.Relation != null && ids.Contains(n.TroopId))) {
+                restore.Parameters.Clear();
+                restore.Parameters.AddWithValue("$id", snapshotId);
+                restore.Parameters.AddWithValue("$troop", n.TroopId);
+                restore.Parameters.AddWithValue("$code", n.Id);
+                restore.Parameters.AddWithValue("$base", n.BaseRelation);
+                restore.Parameters.AddWithValue("$rep", n.Reputation);
+                restore.Parameters.AddWithValue("$value", n.Relation);
+                updates += restore.ExecuteNonQuery();
+            }
+            return updates != 0;
+        }
 
         using var insert = Command("""
             INSERT INTO nobles (snapshot_id, troop_id, code, name, origin, faction_id, faction, ruler,
@@ -56,17 +83,15 @@ sealed partial class HistoryStore
             VALUES ($snapshot,$troop,$code,$name,$origin,$factionId,$faction,$ruler,$occupation,$renown,
                 $controversy,$base,$rep,$relation,$captive,$party,$center)
             """, tx);
+        foreach (var key in new[] { "$snapshot","$troop","$code","$name","$origin","$factionId","$faction",
+            "$ruler","$occupation","$renown","$controversy","$base","$rep","$relation","$captive","$party","$center" })
+            insert.Parameters.AddWithValue(key, DBNull.Value);
+        insert.Prepare();
         var keys = new HashSet<string>();
         foreach (var n in nobles) {
             if (!keys.Add(n.Id)) throw new InvalidDataException("Duplicate Native noble identifier.");
             object?[] values = [snapshotId, n.TroopId, n.Id, n.Name, n.Origin, n.FactionId, n.Faction, n.Ruler,
                 n.Occupation, n.Renown, n.Controversy, n.BaseRelation, n.Reputation, n.Relation, n.Captive, n.Party, n.Center];
-            if (insert.Parameters.Count == 0) {
-                foreach (var key in new[] { "$snapshot","$troop","$code","$name","$origin","$factionId","$faction",
-                    "$ruler","$occupation","$renown","$controversy","$base","$rep","$relation","$captive","$party","$center" })
-                    insert.Parameters.AddWithValue(key, DBNull.Value);
-                insert.Prepare();
-            }
             for (int i = 0; i < values.Length; i++) insert.Parameters[i].Value = values[i] ?? DBNull.Value;
             insert.ExecuteNonQuery();
         }
