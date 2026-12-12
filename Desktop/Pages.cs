@@ -1,7 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using static WarbandChronicle.Ink;
-using static WarbandChronicle.Entry;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -13,7 +13,7 @@ static class Pages
         var entry = entries[index];
         var page = new StackPanel();
         var s = entry.Info;
-        page.Children.Add(Caps($"{Date(s)}   ✦   {s.CampaignTime}"));
+        page.Children.Add(Caps($"{Entry.Date(s)}   ✦   {s.CampaignTime}"));
         if (tab == 1) {
             CharacterPage.Draw(page, entries, index, titleSize, section, choose);
             return page;
@@ -36,36 +36,40 @@ static class Pages
     {
         var s = entry.Info;
         page.Children.Add(Text(entry.Summary(), 22));
+        if (entry.Save.Politics is { Length: > 1 } changes && entry.Parent?.Politics != null)
+            page.Children.Add(Text($"{Count(changes.Length - 1, "other change")} in Realm.", 17, Blue));
         if (entry.Parent == null) {
             page.Children.Add(Flourish());
-            page.Children.Add(Table(["First recorded save", "Amount"], [
-                ["Treasury", Coins(s.Gold)], ["Party", $"{s.MemberCount} / {s.PartyLimit}"],
-                ["Weekly wages", Coins(s.WeeklyWages)], ["Prisoners", $"{s.PrisonerCount}"]
+            page.Children.Add(Table(["Company ledger", "First save"], [
+                ["Treasury", Coins(s.Gold)], ["Party", $"{Digits(s.MemberCount)} / {Digits(s.PartyLimit)}"],
+                ["Weekly wages", Coins(s.WeeklyWages)], ["Prisoners", Digits(s.PrisonerCount)]
             ]));
             return;
         }
 
         var a = entry.Parent.Info;
-        foreach (var q in entry.Quests.Where(q => q.Transition is not ("completedSuccessfully" or "failed"))) {
+        // A single outcome is already named in the journal. Keep every title when several quests end.
+        bool single = entry.Quests.Count(q => q.Transition is "completedSuccessfully" or "failed") == 1;
+        foreach (var q in entry.Quests) {
+            if (single && q.Transition is ("completedSuccessfully" or "failed")) continue;
             var quest = entry.Save.QuestStates[q.QuestId];
             page.Children.Add(QuestCard(quest, null));
         }
         if (entry.Quests.Length > 0 && entry.Troops.Length == 0 && a.MemberCount == s.MemberCount &&
             a.PartyLimit == s.PartyLimit && a.Gold == s.Gold && a.Experience == s.Experience &&
-            a.PrisonerCount == s.PrisonerCount && a.WeeklyWages == s.WeeklyWages) {
-            var totals = Text($"Unchanged since {a.CampaignTime}    ·    {Coins(s.Gold)}, {s.MemberCount} in the party, {s.Experience} XP.", 17);
+            a.PrisonerCount == s.PrisonerCount && a.WeeklyWages == s.WeeklyWages && a.Level == s.Level) {
+            var totals = Text($"As before    ·    {Coins(s.Gold)}    ·    Party {Digits(s.MemberCount)}    ·    {Digits(s.Experience)} XP", 17);
             totals.Margin = new Thickness(0, 16, 0, 0);
             page.Children.Add(totals);
             return;
         }
 
-        static string Diff(long n) => n.ToString("+0;−0;0");
         var rows = new List<string[]> {
-            new[] {"Party size", $"{a.MemberCount} / {a.PartyLimit}", $"{s.MemberCount} / {s.PartyLimit}", Diff(s.MemberCount - a.MemberCount)}
+            new[] {"Party size", $"{Digits(a.MemberCount)} / {Digits(a.PartyLimit)}", $"{Digits(s.MemberCount)} / {Digits(s.PartyLimit)}", Signed(s.MemberCount - a.MemberCount)}
         };
-        void Row(string key, long old, long now) => rows.Add([key, $"{old}", $"{now}", Diff(now - old)]);
+        void Row(string key, long old, long now) => rows.Add([key, Digits(old), Digits(now), Signed(now - old)]);
         foreach (var change in entry.Troops) {
-            string name = TroopName(change) + (change.IsPrisoner ? " (prisoner)" : "");
+            string name = change.Name + (change.IsPrisoner ? " (prisoner)" : "");
             if (change.Count.Delta != 0) Row(name, change.Count.Before, change.Count.After);
             if (change.Wounded.Delta != 0) Row(name + " wounded", change.Wounded.Before, change.Wounded.After);
         }
@@ -75,25 +79,25 @@ static class Pages
         if (a.Experience != s.Experience) Row("Experience", a.Experience, s.Experience);
         if (a.PrisonerCount != s.PrisonerCount) Row("Prisoners", a.PrisonerCount, s.PrisonerCount);
         page.Children.Add(Flourish());
-        string Stamp(SnapshotInfo i) => a.CampaignDate == s.CampaignDate ? i.CampaignTime : $"{i.CampaignDate}\n{i.CampaignTime}";
-        page.Children.Add(Table(["Company ledger", Stamp(a), Stamp(s), "Change"], rows));
+        string Stamp(SnapshotInfo i) => a.CampaignDate == s.CampaignDate ? i.CampaignTime : $"{Entry.Date(i)}\n{i.CampaignTime}";
+        page.Children.Add(Table(["Company ledger", Stamp(a), Stamp(s), "Change"], rows, "36*,25*,25*,14*"));
     }
 
     static void Army(StackPanel page, Entry entry)
     {
         var s = entry.Info;
-        string prisoners = s.PrisonerCount switch { 0 => "No prisoners", 1 => "1 prisoner", _ => $"{s.PrisonerCount} prisoners" };
-        page.Children.Add(Text($"{s.MemberCount} of {s.PartyLimit} places filled    ·    {prisoners}", 22));
+        string prisoners = s.PrisonerCount == 0 ? "No prisoners" : Count(s.PrisonerCount, "prisoner");
+        page.Children.Add(Text($"Party {Digits(s.MemberCount)} / {Digits(s.PartyLimit)}    ·    {prisoners}", 22));
         page.Children.Add(Flourish());
-        static string Label(TroopStack t) => t.Name + (t.RawWounded == 0 ? "" : $" ({t.RawWounded} wounded)");
+        static string Label(TroopStack t) => t.Name + (t.RawWounded == 0 ? "" : $" ({Digits(t.RawWounded)} wounded)");
         var paid = entry.Save.Stacks.Where(t => !t.IsPrisoner)
-            .Select(t => new[] { Label(t), t.Count.ToString(), Coins(t.WeeklyWages) });
+            .Select(t => new[] { Label(t), Digits(t.Count), Coins(t.WeeklyWages) });
         page.Children.Add(Table(["Name", "Count", "Weekly pay"],
-            paid.Append(["Total", s.MemberCount.ToString(), Coins(s.WeeklyWages)])));
+            paid.Append(["Total", Digits(s.MemberCount), Coins(s.WeeklyWages)])));
         if (s.PrisonerCount > 0) {
             page.Children.Add(Flourish());
             page.Children.Add(Table(["Prisoners", "Count"], entry.Save.Stacks.Where(t => t.IsPrisoner)
-                .Select(t => new[] { Label(t), t.Count.ToString() })));
+                .Select(t => new[] { Label(t), Digits(t.Count) })));
         }
     }
 
@@ -102,7 +106,7 @@ static class Pages
         var records = entries[index].Save.QuestStates
             .Where(q => q.State is "active" or "completedSuccessfully" or "failed" or "finished" or "concluded" or "conflicting")
             .OrderByDescending(q => q.State == "active").ToArray();
-        if (records.Length == 0) page.Children.Add(Text("No active or finished quests are recorded here."));
+        if (records.Length == 0) page.Children.Add(Text("No active or finished quests in this save."));
         foreach (var q in records) {
             // Only recover a note from the immediately preceding active run of the same quest.
             string? previous = null;
@@ -121,13 +125,13 @@ static class Pages
     {
         string state = quest.State switch {
             "completedSuccessfully" => "Completed", "finished" or "concluded" => "Finished · outcome unknown",
-            "conflicting" => "Conflicting records", "unmarked" or "unknown" => "Status unknown", _ => quest.State
+            "conflicting" => "Conflicting outcomes", "active" => "Active", "failed" => "Failed", _ => "Status unknown"
         };
         var body = new StackPanel();
         body.Children.Add(Caps(state, Blue));
-        body.Children.Add(Text(Name(quest.Title), 21, Wine, true));
-        var objective = Text(quest.Objective ?? (previous == null ? "No objective is recorded in this save." :
-            $"Earlier objective — {previous}"), 18);
+        body.Children.Add(Text(quest.Title, 21, Wine, true));
+        var objective = Text(quest.Objective ?? (previous == null ? "No objective listed." :
+            $"Earlier objective   ·   {previous}"), 18);
         objective.Margin = new Thickness(0, 6);
         body.Children.Add(objective);
         return new Border { Child = body, Padding = new Thickness(0, 16), BorderBrush = Hairline,

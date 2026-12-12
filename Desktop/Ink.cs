@@ -118,8 +118,6 @@ static class Ink
         return strip;
     }
 
-    public static string Signed(long? value) => value?.ToString("+0;−0;0") ?? "—";
-
     public static StackPanel Table(string[] headings, IEnumerable<string[]> records, string? widths = null,
                                    double padding = 7)
     {

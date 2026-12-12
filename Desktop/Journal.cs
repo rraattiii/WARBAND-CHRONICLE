@@ -1,4 +1,4 @@
-using System.Globalization;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -51,76 +51,112 @@ sealed class Entry(Snapshot save, Snapshot? parent)
     public QuestChange[] Quests { get; } = parent == null ? [] :
         SnapshotChanges.Quests(parent.QuestStates, save.QuestStates, true).ToArray();
 
-    public static string Date(SnapshotInfo info)
-    {
-        // The game calendar permits leap days that Gregorian DateTime would reject.
-        var parts = info.CampaignDate.Split('-');
-        string month = CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(int.Parse(parts[1]));
-        return $"{int.Parse(parts[2])} {month}, {parts[0]}";
-    }
-
+    public static string Date(SnapshotInfo info) => JournalText.Date(info.CampaignDate);
     public static string Choice(SnapshotInfo s) =>
-        $"#{s.Id}   {Date(s)}   {s.CampaignTime}    ·    Party {s.MemberCount}/{s.PartyLimit}    ·    {s.Gold} denars";
+        $"#{s.Id}   {Date(s)}   {s.CampaignTime}    ·    Party {Digits(s.MemberCount)}/{Digits(s.PartyLimit)}    ·    {Coins(s.Gold)}";
 
-    public static string Name(string title) => title.Trim().TrimEnd('.');
-    public static string Coins(long n) => n == 1 ? "1 denar" : $"{n} denars";
-    public static string Number(long n) => n is >= 1 and <= 12
-        ? new[] { "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve" }[n]
-        : n.ToString();
-    public static string TroopName(StackChange s) =>
-        s.Name.EndsWith(" Recruit", StringComparison.Ordinal) && Math.Abs(s.Count.Delta) > 1 ? s.Name + "s" : s.Name;
+    static readonly string[] Small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+                                     "nine", "ten", "eleven", "twelve"];
+    static string Number(long n) => n >= 0 && n < Small.Length ? Small[n] : Digits(n);
+    static string Initial(string word) => char.ToUpperInvariant(word[0]) + word[1..];
 
-    public string Heading {
-        get {
-            if (Parent == null) return "First entry";
-            if (Quests.Any(q => q.Transition == "activated")) return "A new quest";
-            if (Quests.Any(q => q.Transition == "completedSuccessfully")) return "Quest completed";
-            if (Quests.Any(q => q.Transition == "failed")) return "Quest failed";
-            var members = Troops.Where(t => !t.IsPrisoner && t.Count.Delta != 0).ToArray();
-            if (members is [{ Count.Delta: > 0 } added] && added.Name.EndsWith(" Recruit", StringComparison.Ordinal))
-                return $"{Number(added.Count.Delta)} new recruit{(added.Count.Delta == 1 ? "" : "s")}";
-            if (Troops.Length > 0) return "A changed company";
-            if (Info.Level != Parent.Info.Level) return "A change of level";
-            if (Quests.Length > 0) return "Quest progress";
-            if (Info.Gold != Parent.Info.Gold) return "The treasury";
-            if (Save.Politics is { Length: > 0 }) return "News of the realm";
-            return "Campaign record";
-        }
-    }
+    (string Title, string Text)? note;
+    (string Title, string Text) Note => note ??= Describe();
+    public string Heading => Note.Title;
+    public string Summary() => Note.Text;
 
-    public string Summary()
+    (string, string) Describe()
     {
         if (Parent == null) {
-            string party = Info.MemberCount == 1 ? $"{Info.Player} travels alone." :
-                $"{Info.Player} leads a party of {Info.MemberCount}.";
             int active = Save.QuestStates.Count(q => q.State == "active");
-            return party + (active == 1 ? " One quest is active." : $" {active} active quests.");
+            string tasks = active switch {
+                0 => "We have no active quests.",
+                1 => "We have one quest in hand.",
+                _ => $"We have {Number(active)} quests in hand."
+            };
+            return ("The first record", $"This is the earliest record of our company. {tasks}");
         }
 
-        var before = Parent.Info;
-        var lines = new List<string>();
-        foreach (var q in Quests.Where(q => q.Transition is "completedSuccessfully" or "failed"))
-            lines.Add($"{Name(q.Title)} {(q.Transition == "failed" ? "was marked as failed" : "ended successfully")}.");
-        int starts = Quests.Count(q => q.Transition == "activated");
-        if (starts > 0)
-            lines.Add(starts == 1 ? "A new objective is recorded in the journal." : $"{starts} quests became active.");
-        if (Troops.Where(t => !t.IsPrisoner && t.Count.Delta != 0).ToArray() is [{ Count.Delta: > 0 } added])
-            lines.Add($"{Number(added.Count.Delta)} {TroopName(added)} joined the company.");
-        else if (Troops.Length > 0)
-            lines.Add("The company roll changed.");
-        var gold = Info.Gold - before.Gold;
-        var wages = Info.WeeklyWages - before.WeeklyWages;
-        if (gold != 0)
-            lines.Add($"The treasury {(gold < 0 ? "fell" : "rose")} by {Coins(Math.Abs(gold))}.");
-        if (wages != 0)
-            lines.Add($"Weekly wages {(wages < 0 ? "fell" : "rose")} to {Coins(Info.WeeklyWages)}.");
-        if (Info.Experience != before.Experience)
-            lines.Add($"Experience changed from {before.Experience} to {Info.Experience} XP.");
-        if (Save.Politics is { Length: > 0 } changes) {
-            lines.Add(changes[0].Text);
-            if (changes.Length > 1)
-                lines.Add($"See Realm for {changes.Length - 1} further political {(changes.Length == 2 ? "change" : "changes")}.");
+        // A save records the result, not the cause. Leave the other figures in the ledger.
+        var (title, text) = Company();
+        if (Save.Politics is not { Length: > 0 } changes || Parent.Politics == null)
+            return (title, text);
+        var first = changes[0];
+        string news = Politics(first);
+        if (Quests.Length > 0 || Troops.Length > 0) return (title, $"{text} {news}");
+        string heading = first.Kind switch {
+            "warBegan" => "A new war",
+            "peaceEstablished" => "Peace restored",
+            "truceBegan" => "A truce",
+            "truceEnded" or "truceExpired" => "End of a truce",
+            "leaderChanged" => "A change of ruler",
+            "marshalChanged" => "The marshal’s post",
+            "allegianceChanged" or "playerFactionChanged" => "A change of allegiance",
+            "playerKingdomAppeared" => "Our kingdom",
+            _ => "News of the realm"
+        };
+        return (heading, news);
+    }
+
+    (string, string) Company()
+    {
+        var before = Parent!.Info;
+        var outcomes = Quests.Where(q => q.Transition is "completedSuccessfully" or "failed").ToArray();
+        if (outcomes is [var quest]) {
+            string stop = quest.Title.EndsWith('.') || quest.Title.EndsWith('!') || quest.Title.EndsWith('?') ? "" : ".";
+            string task = $"“{quest.Title}”{stop}";
+            return quest.Transition == "failed"
+                ? ("Quest failed", $"We failed {task}")
+                : ("Quest completed", $"We completed {task}");
         }
-        return lines.Count == 0 ? $"The company was recorded again at {Info.CampaignTime}." : string.Join(" ", lines);
+        if (outcomes.Length > 1) {
+            int done = outcomes.Count(q => q.Transition == "completedSuccessfully");
+            string result = done == 0 ? $"We failed {Number(outcomes.Length)} quests."
+                : done == outcomes.Length ? $"We completed {Number(done)} quests."
+                : $"We completed {Number(done)} {(done == 1 ? "quest" : "quests")} and failed {Number(outcomes.Length - done)}.";
+            return ("Quest results", result);
+        }
+        int starts = Quests.Count(q => q.Transition == "activated");
+        if (starts > 0) return starts == 1 ? ("A new quest", "We have a new task in hand.")
+            : ("New quests", $"We have {Number(starts)} new quests.");
+
+        long growth = Info.MemberCount - before.MemberCount;
+        var ranks = Troops.Where(t => !t.IsPrisoner && t.Count.Delta != 0).ToArray();
+        // Only use the rank "recruit" when that rank itself increased. Upgrades,
+        // exchanges, returning companions and prisoner changes are not recruitment evidence.
+        if (growth > 0 && ranks is [var added] && added.Count.Delta == growth &&
+            added.Name.EndsWith(" Recruit", StringComparison.Ordinal)) {
+            string rank = added.Name[..^"Recruit".Length] + (growth == 1 ? "recruit" : "recruits");
+            string number = Number(growth);
+            string line = added.Count.Before == 0
+                ? $"{Initial(number)} {rank} {(growth == 1 ? "is" : "are")} in our ranks."
+                : $"We have {number} more {rank}.";
+            if (Save.Politics is not { Length: > 0 })
+                line += $" Our company now numbers {Digits(Info.MemberCount)}.";
+            return ($"{Initial(number)} new {(growth == 1 ? "recruit" : "recruits")}", line);
+        }
+        if (growth > 0) return ("A larger company", $"Our company has grown to {Digits(Info.MemberCount)}.");
+        if (growth < 0) return ("A smaller company",
+            $"We have {Number(-growth)} fewer {(growth == -1 ? "soldier" : "soldiers")} in the ranks.");
+        if (ranks.Length != 0) return ("Changes in the ranks", "Our numbers are the same, but the company roll has changed.");
+        if (Info.PrisonerCount != before.PrisonerCount)
+            return ("Prisoners", Info.PrisonerCount == 0 ? "We have no prisoners left."
+                : $"We now hold {Count(Info.PrisonerCount, "prisoner")}.");
+        if (Troops.Any(t => t.Count.Delta != 0)) return ("Prisoners", "The list of prisoners has changed.");
+        if (Troops.Length > 0) return ("The wounded", "The roll of the wounded has changed.");
+        if (Quests.Length > 0) return ("Quest journal", "Our quest journal has changed.");
+        if (Info.Level != before.Level) return ("A change of level", $"{Info.Player} is now level {Digits(Info.Level)}.");
+        if (Info.Gold != before.Gold) return ("The treasury", $"Our treasury now holds {Coins(Info.Gold)}.");
+        if (Info.WeeklyWages != before.WeeklyWages)
+            return ("Weekly wages", $"The company costs {Coins(Info.WeeklyWages)} a week.");
+        if (Info.Experience != before.Experience)
+            return ("Experience", $"{Info.Player} now has {Digits(Info.Experience)} XP.");
+        if (Progression.Count > 0) {
+            var item = Progression[0];
+            return ("Character progress", $"{Info.Player}’s {item.Name} is now {Digits(item.Value.After)}.");
+        }
+        if (Save.Character == null || Parent.Character == null || Save.Politics == null || Parent.Politics == null)
+            return ("The company roll", "We have only a partial record for comparison.");
+        return ("The company roll", "Nothing of note in the ledger since our last entry.");
     }
 }

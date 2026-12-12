@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -345,8 +346,9 @@ sealed partial class JournalWindow : Window
         index = selected;
         var s = journal.Entries[index].Info;
         player.Text = s.Player;
+        ToolTip.SetTip(player, s.Player);
         date.Text = Entry.Date(s);
-        stats.Text = $"Level {s.Level}   ·   {s.Experience} XP\nHealth   {s.Health:0.##} / {s.MaxHealth}";
+        stats.Text = $"Level {Digits(s.Level)}   ·   {Digits(s.Experience)} XP\nHealth   {Decimal(s.Health)} / {Digits(s.MaxHealth)}";
         bool dates = journal.Entries[0].Info.CampaignDate != journal.Entries[^1].Info.CampaignDate;
         for (int i = 0; i < buttons.Count; i++) {
             buttons[i].Content = EntryLabel(journal.Entries[i], i == selected, dates);
@@ -355,7 +357,7 @@ sealed partial class JournalWindow : Window
         Dispatcher.UIThread.Post(() => button.BringIntoView(), DispatcherPriority.Loaded);
         earlier.IsEnabled = index > 0;
         later.IsEnabled = index < buttons.Count - 1;
-        counter.Text = $"Save {index + 1} of {buttons.Count}";
+        counter.Text = $"Save {Digits(index + 1)} of {Digits(buttons.Count)}";
         RenderPage();
     }
 

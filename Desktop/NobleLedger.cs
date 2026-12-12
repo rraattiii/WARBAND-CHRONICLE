@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -14,31 +15,31 @@ sealed partial class NobilityPage
             var line = Grid("*,Auto");
             line.Margin = new Thickness(2, 3);
             line.Place(Text(label, 19, Tone(sign)));
-            line.Place(Amount(value.ToString(), Tone(sign)), 1);
+            line.Place(Amount(Digits(value), Tone(sign)), 1);
             Body.Children.Add(line);
             Body.Children.Add(Rule());
         }
-        Body.Children.Add(Caps("Player relationships"));
+        Body.Children.Add(Caps("Relations with you"));
         Body.Children.Add(DoubleRule());
         Count("Positive", register.Positive, 1);
         Count("Neutral", register.Neutral, 0);
         Count("Negative", register.Negative, -1);
         Count("Unknown", register.Unknown, 0);
         Body.Children.Add(Flourish());
-        Body.Children.Add(Caps("Largest changes through this save"));
+        Body.Children.Add(Caps("Largest changes so far"));
         void ExtremeLine(string label, Extreme? e)
         {
             if (e == null) return;
-            string whom = e.Ties == 1 ? $"{e.Name}   ·   Save #{e.SnapshotId}" : $"{e.Ties} equal changes";
+            string whom = e.Ties == 1 ? $"{e.Name}   ·   Save #{e.SnapshotId}" : $"{Digits(e.Ties)} changes of this size";
             Body.Children.Add(Text($"{label}   {Signed(e.Change)}     {whom}", 18, Tone(e.Change), true));
         }
         ExtremeLine("Improvement", register.Improvement);
         ExtremeLine("Decline", register.Decline);
         if (register.Improvement == null && register.Decline == null) {
-            Body.Children.Add(Text(snapshot.ParentId == null ? "The first save establishes the starting values." :
-                "No relationship changes observed between comparable saves.", 18));
+            Body.Children.Add(Text(snapshot.ParentId == null ? "There is no earlier save on this timeline." :
+                "No changes in standing between saves we can compare.", 18));
         }
-        Body.Children.Add(Text("Relations include Native’s personality and honour adjustments. A dash marks a missing comparison or value.", 17, Blue));
+        Body.Children.Add(Text("Personality and honour can affect relations. A dash means the figure is unknown.", 17, Blue));
     }
 
     async Task Detail(int troop, string code, int version)
@@ -62,7 +63,7 @@ sealed partial class NobilityPage
             Body.Children.Add(top);
             var row = register.Rows.Find(r => r.Noble.TroopId == troop && r.Noble.Id == code);
             if (row == null) {
-                Body.Children.Add(Text("No noble record for this person at the selected save."));
+                Body.Children.Add(Text("This noble is missing from the register for this save."));
                 if (history.LastAppearance == null) return;
             } else {
                 var n = row.Noble;
@@ -79,15 +80,15 @@ sealed partial class NobilityPage
                 if (n.Captive != null) roles.Add(n.Captive.Value ? "Captive" : "Free");
                 Body.Children.Add(Text(string.Join("   ·   ", roles), 18, Blue, true));
                 var facts = new List<string>();
-                if (n.Renown != null) facts.Add($"Renown  {n.Renown}");
-                if (n.Controversy != null) facts.Add($"Controversy  {n.Controversy}");
+                if (n.Renown != null) facts.Add($"Renown  {Digits(n.Renown.Value)}");
+                if (n.Controversy != null) facts.Add($"Controversy  {Digits(n.Controversy.Value)}");
                 if (n.BaseRelation != null) facts.Add($"Base relation  {Signed(n.BaseRelation)}");
                 if (n.Relation - n.BaseRelation is long adjustment && adjustment != 0)
                     facts.Add($"Adjustment  {Signed(adjustment)}");
                 if (facts.Count != 0) Body.Children.Add(Text(string.Join("    ·    ", facts), 18));
                 if (n.Party is string party)
                     Body.Children.Add(Text(n.Captive == true ? $"Held by {party}" : $"Leads {party}", 17));
-                if (n.Center is string town) Body.Children.Add(Text($"Recorded centre   ·   {town}", 17));
+                if (n.Center is string town) Body.Children.Add(Text($"Last recorded at {town}", 17));
             }
             var band = Grid("*,*,*,*,*");
             band.Margin = new Thickness(0, 9, 0, 6);
@@ -106,14 +107,14 @@ sealed partial class NobilityPage
             Body.Children.Add(band);
             var first = history.Observations.First(x => x.Name != null);
             var last = history.Observations.Last(x => x.Name != null);
-            static string Stamp(NobleObservation r) => $"{r.Date}  {r.Time}";
-            Body.Children.Add(Text($"First   {Stamp(first)}      ·      Last   {Stamp(last)}", 17, Blue));
+            static string Stamp(NobleObservation r) => $"{Date(r.Date)}  {r.Time}";
+            Body.Children.Add(Text($"First listed   {Stamp(first)}     ·     Last listed   {Stamp(last)}", 17, Blue));
             var ledger = new StackPanel();
             Body.Children.Add(ledger);
             void HistoryPage(int p)
             {
                 ledger.Children.Clear();
-                const string widths = "32*,38*,15*,15*";
+                const string widths = "37*,33*,15*,15*";
                 string[] headers = ["Date & time", "Faction", "Relation", "Change"];
                 var headings = Grid(widths);
                 headings.Margin = new Thickness(0, 8, 0, 1);
@@ -140,6 +141,8 @@ sealed partial class NobilityPage
                     ledger.Children.Add(Pager(p, history.Observations.Count, HistoryPage));
             }
             HistoryPage((history.Observations.Count - 1) / PageSize);
+            if (row != null && Standing(row.Noble.Name, row.Change) is string sentence)
+                Body.Children.Add(Text(sentence, 18, Tone(row.Change)));
             Body.Children.Add(Text($"Troop #{troop}    ·    {code}", 15, Blue));
         } catch (Exception e) { Error(version, e); }
     }

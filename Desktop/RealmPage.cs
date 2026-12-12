@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -96,7 +97,7 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
             if (section == 1 && view == 2) Diplomacy();
             else {
                 Title(section == 0 ? "Kingdoms" : "Diplomacy");
-                Body.Children.Add(Text("No kingdom records for this save. Use Import Save to restore details from the matching original."));
+                Body.Children.Add(Text("No kingdom records for this entry. Import the same save again to restore them."));
                 if (section == 1)
                     Body.Children.Add(Link(Text("Read earlier history ›", 19, Blue, true), "History", () => View(2)));
             }
@@ -142,9 +143,9 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
     {
         var state = realm!;
         var kingdoms = state.Directory.ToArray();
-        Title("Kingdoms", Text($"{kingdoms.Count(k => k.Active == true)} active    ·    {state.ActivePairs.Count(p => p.Status == "War")} wars", 19, Blue, true));
+        Title("Kingdoms", Text($"{Digits(kingdoms.Count(k => k.Active == true))} active    ·    {Count(state.ActivePairs.Count(p => p.Status == "War"), "war")}", 19, Blue, true));
         if (kingdoms.Length == 0) {
-            Body.Children.Add(Text("No supported kingdom records in this save."));
+            Body.Children.Add(Text("No kingdoms listed in this save."));
             return;
         }
         const string widths = "39*,27*,11*,9*,14*";
@@ -168,14 +169,14 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
             cells.Place(Cell(count, wars > 0 ? Wine : Brown, wars > 0, true), 3);
             cells.Place(Cell(k.Status, Brown, center: true, size: 17), 4);
             var row = Row(cells, k.Name, () => { selected = k.Id; Draw(); }, 7);
-            ToolTip.SetTip(row, $"Open {k.Name}   ·   {k.Code}   ·   #{k.Id}");
+            ToolTip.SetTip(row, $"{k.Name}   ·   {k.Code}   ·   #{k.Id}");
             Body.Children.Add(row);
             Body.Children.Add(Rule());
         }
         var note = Text($"Your allegiance   ·   {state.Affiliation ?? "Unknown"}", 18, Blue, true);
         note.Margin = new Thickness(0, 9, 0, 0);
         Body.Children.Add(note);
-        Body.Children.Add(Text("Choose a kingdom to read its record and meet its nobles.", 17));
+        Body.Children.Add(Text("The noble count includes active rulers and lords.", 17));
     }
 
     void Details(Kingdom k)
@@ -185,10 +186,10 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         var intro = Grid("*,Auto");
         intro.Place(Banner(k, state.PlayerRules(k) ? "Your kingdom" : k.Status));
         int count = state.ActiveCount(k.Id);
-        string roll = $"{count} active nobles";
+        string roll = Count(count, "active noble");
         int total = state.Members.Count(m => m.FactionId == k.Id);
         intro.Place(total > 0
-            ? Link(Text(roll + $"    ·    View all {total} nobles ›", 19, Blue, true), "View register", () => Open(2, k.Id))
+            ? Link(Text(roll + (total == 1 ? "    ·    View noble ›" : $"    ·    View all {Digits(total)} nobles ›"), 19, Blue, true), "View register", () => Open(2, k.Id))
             : Text(roll, 19), 1);
         Body.Children.Add(intro);
         Body.Children.Add(DoubleRule());
@@ -215,9 +216,9 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         Line("Your allegiance", state.Affiliation ?? "Unknown");
         if (!k.IsSupporters && state.Kingdoms.FirstOrDefault(s => s.IsSupporters) is { } supporters &&
             state.Pair(k.Id, supporters.Id) is { } pair) {
-            Line("Player relation", $"To you   {Raw(pair.From(k.Id))}      ·      From you   {Raw(pair.From(supporters.Id))}");
+            Line("Relations", $"Towards you   {Raw(pair.From(k.Id))}     ·     Yours   {Raw(pair.From(supporters.Id))}");
         }
-        Body.Children.Add(Caps("Changes on this timeline", size: 18));
+        Body.Children.Add(Caps("Latest change", size: 18));
         Ledger(k.Id, compact: true);
     }
 }

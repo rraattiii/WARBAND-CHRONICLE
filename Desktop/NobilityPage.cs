@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -13,7 +14,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
     const string Widths = "29*,29*,14*,14*,14*";
     static readonly IBrush Green = Brush.Parse("#254E2C");
     static IBrush Tone(long? value) => value switch { < 0 => Wine, > 0 => Green, _ => Brown };
-    static string Value(long? n) => n?.ToString() ?? "—";
+    static string Value(long? n) => n == null ? "—" : Digits(n.Value);
     readonly RegisterFilter filter = new();
     readonly StackPanel list = new();
     SnapshotInfo snapshot = null!;
@@ -95,10 +96,10 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         title.Margin = new Thickness(0, 3, 0, 6);
         heading.Place(title);
         if (register.Recorded)
-            heading.Place(Text($"{register.Rows.Count} nobles    ·    {register.Rows.Count(r => r.Noble.Ruler == true)} rulers", 19, Blue, true), 1);
+            heading.Place(Text($"{Count(register.Rows.Count, "noble")}    ·    {Count(register.Rows.Count(r => r.Noble.Ruler == true), "ruler")}", 19, Blue, true), 1);
         Body.Children.Add(heading);
         if (!register.Recorded) {
-            Body.Children.Add(Text("This entry predates the register. Use Import Save and restore missing details from the matching original."));
+            Body.Children.Add(Text("No noble register for this entry. Import the same save again to restore it."));
             return;
         }
         if (overview) { Overview(); return; }
@@ -106,7 +107,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         var tools = Grid("36*,28*,36*");
         var search = new TextBox { Classes = { "parchment" }, PlaceholderText = "Search by name",
             FontSize = 17, Padding = new Thickness(7, 3), Text = filter.Search, MinHeight = 32 };
-        ToolTip.SetTip(search, "Search by name or begin with trp_ for an internal identifier.");
+        ToolTip.SetTip(search, "Search by name or type a troop ID starting with trp_.");
         search.TextChanged += (_, _) => {
             if (filter.Search == search.Text) return;
             filter.Search = search.Text ?? "";
@@ -190,14 +191,14 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
                 DrawRows();
             });
             sort.HorizontalAlignment = i < 2 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            ToolTip.SetTip(sort, i == 3 ? "Change since the preceding save · Click to sort" : "Sort by " + headings[i]);
+            ToolTip.SetTip(sort, i == 3 ? "Change since the last save" : "Sort by " + headings[i]);
             header.Place(sort, i);
         }
         list.Children.Add(header);
         list.Children.Add(DoubleRule());
         if (results.Count == 0) {
-            list.Children.Add(Text(filter.Group == "Changed" ? "No matching relationship changes from the preceding save." :
-                "No nobles match this selection.", 19));
+            list.Children.Add(Text(filter.Group == "Changed" ? "No matching changes in standing since the last save." :
+                "No nobles match your search.", 19));
             list.Children.Add(Link(Text("Clear filters", 18, Blue, true), "Clear filters", () => {
                 filter.Search = "";
                 filter.Group = RegisterFilter.Options[0];
@@ -241,7 +242,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         next.IsEnabled = start + size < count;
         next.HorizontalAlignment = HorizontalAlignment.Right;
         nav.Place(previous);
-        nav.Place(Text($"{start + 1}–{Math.Min(count, start + size)} of {count}", 17), 1);
+        nav.Place(Text($"{Digits(start + 1)}–{Digits(Math.Min(count, start + size))} of {Digits(count)}", 17), 1);
         nav.Place(next, 2);
         return nav;
     }

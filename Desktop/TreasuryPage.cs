@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -23,35 +24,33 @@ static class TreasuryPage
         var now = ledger.Rows[^1];
         var prior = index > 0 ? ledger.Rows[^2] : null;
         page.Children.Add(Table(["Denars", "Previous", "Current", "Change"], [
-            ["Balance", prior?.Gold.ToString() ?? "—", now.Gold.ToString(), Signed(now.GoldChange)],
-            ["Weekly wages", prior?.WeeklyWages.ToString() ?? "—", now.WeeklyWages.ToString(), Signed(now.WageChange)]
+            ["Balance", prior == null ? "—" : Digits(prior.Gold), Digits(now.Gold), Signed(now.GoldChange)],
+            ["Weekly wages", prior == null ? "—" : Digits(prior.WeeklyWages), Digits(now.WeeklyWages), Signed(now.WageChange)]
         ], "37*,21*,21*,21*"));
-        var coverage = Text(ledger.EstimatedWeeks is double weeks
-            ? $"Estimated coverage at current wages alone   ·   {weeks:0.##} weeks"
-            : "No weekly wages recorded. Wage coverage does not apply.", 19, Blue, true);
+        var coverage = Text(PayEstimate(ledger.EstimatedWeeks), 19, Blue, true);
         coverage.Margin = new Thickness(3, 9, 0, 0);
         page.Children.Add(coverage);
         page.Children.Add(Flourish());
         var graphTitle = Grid("*,Auto");
         graphTitle.Place(Caps("Balance by save"));
-        graphTitle.Place(Text($"High  {ledger.Highest}     ·     Low  {ledger.Lowest} denars", 18, Brown, true), 1);
+        graphTitle.Place(Text($"High  {Coins(ledger.Highest)}    ·    Low  {Coins(ledger.Lowest)}", 18, Brown, true), 1);
         page.Children.Add(graphTitle);
         page.Children.Add(new BalanceGraph(ledger) { Height = 118 });
     }
 
     static void History(StackPanel page, Treasury ledger)
     {
-        page.Children.Add(Text("Balance and weekly wages in denars", 21, Blue, true));
+        page.Children.Add(Text("Treasury records in denars", 21, Blue, true));
         var rows = ledger.Rows.Select(r => new[] {
-            $"{r.CampaignDate}   {r.CampaignTime}", r.Gold.ToString(), Signed(r.GoldChange),
-            r.WeeklyWages.ToString(), Signed(r.WageChange)
+            $"{Date(r.CampaignDate)}   {r.CampaignTime}", Digits(r.Gold), Signed(r.GoldChange),
+            Digits(r.WeeklyWages), Signed(r.WageChange)
         });
         page.Children.Add(Table(["Date & time", "Balance", "Change", "Wages", "Change"],
-            rows, "34*,18*,16*,16*,16*"));
+            rows, "37*,17*,15*,16*,15*"));
         page.Children.Add(Flourish());
-        page.Children.Add(Table(["Balance changes", "Positive", "Negative", "Net"], [
+        page.Children.Add(Table(["Balance", "Increases", "Decreases", "Net"], [
             ["Total", Signed(ledger.PositiveChanges), Signed(ledger.NegativeChanges), Signed(ledger.NetChange)]
-        ], "40*,20*,20*,20*"));
+        ], "34*,23*,23*,20*"));
     }
 }
 
@@ -66,8 +65,8 @@ sealed class BalanceGraph(Treasury ledger) : Control
         var stroke = new Pen(Blue, 2);
         FormattedText Label(string value) => new(value, CultureInfo.InvariantCulture,
             FlowDirection.LeftToRight, new Typeface(Book), 16, Brown);
-        var high = Label(ledger.Highest.ToString());
-        var low = Label(ledger.Lowest.ToString());
+        var high = Label(Digits(ledger.Highest));
+        var low = Label(Digits(ledger.Lowest));
         double left = Math.Max(high.Width, low.Width) + 15, right = Bounds.Width - 9;
         if (right <= left || bottom <= top) return;
         double range = ledger.Highest - ledger.Lowest;
@@ -94,7 +93,7 @@ sealed class BalanceGraph(Treasury ledger) : Control
             bool end = i == 0 || i == rows.Count - 1;
             if (end || step >= 10) context.DrawEllipse(Wine, null, point, 4, 4);
             if (end || step >= (sameDay ? 60 : 205)) {
-                var stamp = Label(sameDay ? r.CampaignTime : $"{r.CampaignDate}  {r.CampaignTime}");
+                var stamp = Label(sameDay ? r.CampaignTime : $"{Date(r.CampaignDate)}  {r.CampaignTime}");
                 double start = Math.Clamp(x - stamp.Width / 2, 0, Math.Max(0, Bounds.Width - stamp.Width));
                 context.DrawText(stamp, new Point(start, bottom + 8));
             }

@@ -1,0 +1,88 @@
+#!/usr/bin/env dotnet
+#:property PublishAot=false
+#:property AssemblyName=WarbandChronicle
+#:property NuGetAudit=false
+#:project ../Core/Chronicle.Core.csproj
+#:include ../Desktop/Journal.cs
+#:include ../Desktop/JournalText.cs
+
+using System.Globalization;
+using WarbandChronicle;
+using static WarbandChronicle.JournalText;
+
+// The English register must read the same way under other regional settings.
+CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+int checks = 0;
+void Equal(string? actual, string? expected)
+{
+    if (actual != expected) throw new Exception($"Expected '{expected}', got '{actual}'.");
+    checks++;
+}
+
+var info = new SnapshotInfo(1, "Example", null, "", "", 0, "1257-06-09", "11:15", "Aldric",
+    12, 21850, 55, 55, 1430, 61, 23, 0, 353, 65);
+var character = new CharacterStats(14, 12, 9, 12, 1, 2, 10, 153, 12, 4, [], new float[7]);
+TroopStack recruits = new(1, "trp_test", "Swadian Recruit", 6, 0, false);
+TroopStack guards = new(2, "trp_guard", "Guard", 17, 0, false);
+Quest errand = new(0, "qst_errand", "Deliver a message", 0x100, -1, []);
+var first = new Snapshot(info, [recruits, guards], [errand], character, []);
+var later = first with { Info = info with { Id = 2, ParentId = 1 } };
+Entry Read(Snapshot s) => new(s, first);
+
+Equal(Date(info.CampaignDate), "9 June, 1257");
+Equal(Date("1300-02-29"), "29 February, 1300");
+Equal(Coins(1), "1 denar");
+Equal(Coins(2), "2 denars");
+Equal(Coins(1430), "1,430 denars");
+Equal(Digits(info.Experience), "21,850");
+Equal(Decimal(43.25), "43.25");
+Equal(Signed(-1234), "−1,234");
+Equal(Signed(1000), "+1,000");
+Equal(Signed(null), "—");
+Equal(Count(1, "prisoner"), "1 prisoner");
+Equal(Count(0, "prisoner"), "0 prisoners");
+Equal(Count(3, "prisoner"), "3 prisoners");
+Equal(PayEstimate(1430.0 / 365), "Estimated pay at current wages   ·   3.9 weeks");
+Equal(PayEstimate(1), "Estimated pay at current wages   ·   1 week");
+Equal(PayEstimate(null), "The company draws no weekly wages.");
+Equal(new Entry(first, null).Summary(), "This is the earliest record of our company. We have one quest in hand.");
+
+var growth = later with {
+    Stacks = [recruits with { Count = 18 }, guards],
+    Info = later.Info with { MemberCount = 35, Gold = 1310, Experience = 22300, WeeklyWages = 365 }
+};
+Equal(Read(growth).Heading, "Twelve new recruits");
+Equal(Read(growth).Summary(), "We have twelve more Swadian recruits. Our company now numbers 35.");
+Equal(Read(growth).Summary(), Read(growth).Summary());
+var single = Read(later with { Stacks = [recruits with { Count = 7 }, guards], Info = later.Info with { MemberCount = 24 } });
+Equal(single.Heading, "One new recruit");
+Equal(single.Summary(), "We have one more Swadian recruit. Our company now numbers 24.");
+Equal(Read(later with { Stacks = [guards], Info = later.Info with { MemberCount = 17 } }).Summary(),
+    "We have six fewer soldiers in the ranks.");
+Equal(Read(later with { Stacks = [recruits, guards with { Count = 18 }], Info = later.Info with { MemberCount = 24 } }).Summary(),
+    "Our company has grown to 24.");
+Equal(Read(later with { Stacks = [recruits with { Count = 7 }, guards with { Count = 16 }] }).Heading, "Changes in the ranks");
+Equal(Read(later with { Info = later.Info with { Gold = 1 } }).Summary(), "Our treasury now holds 1 denar.");
+Equal(Read(later with { Info = later.Info with { Gold = 2430 } }).Summary(), "Our treasury now holds 2,430 denars.");
+Equal(Read(later with { Info = later.Info with { WeeklyWages = 365 } }).Summary(), "The company costs 365 denars a week.");
+Equal(Read(later with { QuestStates = [errand with { Progression = 0x1600 }] }).Summary(), "We completed “Deliver a message”.");
+Equal(Read(later with { QuestStates = [errand with { Title = "Deliver a message.", Progression = 0x1a00 }] }).Summary(),
+    "We failed “Deliver a message.”");
+Equal(Read(later with { QuestStates = [errand with { Progression = 0 }] }).Heading, "Quest journal");
+Equal(Standing("Count Rowan", 4), "Count Rowan thinks more highly of us.");
+Equal(Standing("Count Rowan", -1), "Our standing with Count Rowan has fallen.");
+Equal(Standing("Count Rowan", null), null);
+Equal(Standing("Count Rowan", 0), null);
+
+var war = new RealmChange("warBegan", "North and South went from peace to war.", 1, 2);
+var peace = new RealmChange("peaceEstablished", "North and South are no longer at war.", 1, 2);
+Equal(Read(later with { Politics = [war] }).Summary(), "North and South are now at war.");
+Equal(Read(later with { Politics = [peace] }).Summary(), "North and South are at peace again.");
+Equal(Read(growth with { Politics = [war] }).Summary(), "We have twelve more Swadian recruits. North and South are now at war.");
+Equal(Politics(new("marshalChanged", "Kingdom of Ash · Marshal changed from Vacant to Lord Oak.", 1)),
+    "Lord Oak is now marshal of the Kingdom of Ash.");
+Equal(Politics(war with { Text = "An older record." }), "An older record.");
+Equal(Read(later with { Character = null }).Summary(), "We have only a partial record for comparison.");
+Equal(new Entry(later, first with { Politics = null }).Summary(), "We have only a partial record for comparison.");
+Equal(Read(later).Summary(), "Nothing of note in the ledger since our last entry.");
+Console.WriteLine($"Journal wording and formatting passed {checks} checks.");

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using static WarbandChronicle.Ink;
+using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
@@ -15,9 +16,9 @@ static class CharacterPage
         var name = Heading(string.IsNullOrWhiteSpace(s.Player) ? "Character" : s.Player, size);
         name.Margin = new Thickness(0, 4, 10, 5);
         title.Place(name);
-        title.Place(Text($"Level {s.Level}    ·    Health  {s.Health:0.##} / {s.MaxHealth}", 20, Blue, true), 1);
+        title.Place(Text($"Level {Digits(s.Level)}    ·    Health  {Decimal(s.Health)} / {Digits(s.MaxHealth)}", 20, Blue, true), 1);
         page.Children.Add(title);
-        page.Children.Add(Sections(["Overview", "Skills", "Proficiencies", "Progression"], section, choose));
+        page.Children.Add(Sections(["Overview", "Skills", "Proficiencies", "Progress"], section, choose));
         var line = DoubleRule();
         line.Margin = new Thickness(0, 6, 0, 10);
         page.Children.Add(line);
@@ -28,7 +29,7 @@ static class CharacterPage
         }
         if (section == 0) Experience(page, s);
         if (entry.Save.Character is not { } c) {
-            page.Children.Add(Text("Character details are missing. Import the original save into this campaign to fill the matching entry.", 19));
+            page.Children.Add(Text("Character details are missing. Import the same save again to restore them.", 19));
             return;
         }
         switch (section) {
@@ -42,9 +43,9 @@ static class CharacterPage
     {
         var progress = ExperienceProgress.At(s.Level, s.Experience);
         var summary = Grid("*,Auto");
-        summary.Place(Text(progress == null ? $"{s.Experience} XP" : $"{s.Experience} / {progress.Target} XP", 21, Brown, true));
-        summary.Place(Text(progress == null ? "Next threshold unavailable" :
-            $"Estimated   ·   {progress.Remaining} XP to level {s.Level + 1}", 19, Wine, true), 1);
+        summary.Place(Text(progress == null ? $"{Digits(s.Experience)} XP" : $"{Digits(s.Experience)} / {Digits(progress.Target)} XP", 21, Brown, true));
+        summary.Place(Text(progress == null ? "XP for the next level is unknown" :
+            $"Estimated   ·   {Digits(progress.Remaining)} XP to level {Digits(s.Level + 1)}", 19, Wine, true), 1);
         page.Children.Add(summary);
         if (progress?.Fraction is double fraction) {
             var fill = Grid();
@@ -86,7 +87,7 @@ static class CharacterPage
         void Row(StackPanel column, string key, long? value)
         {
             var change = entry.Progression.Find(x => x.SkillId == null && x.Name == key);
-            Line(column, key, value?.ToString() ?? "—", change == null ? null : Signed(change.Value.Delta));
+            Line(column, key, value == null ? "—" : Digits(value.Value), change == null ? null : Signed(change.Value.Delta));
         }
         Row(traits, "Strength", c.Strength);
         Row(traits, "Agility", c.Agility);
@@ -101,7 +102,7 @@ static class CharacterPage
         var points = Grid("Auto,*,*,1.25*");
         points.Margin = new Thickness(0, 15, 0, 6);
         points.Place(Caps("Unspent points", size: 17));
-        string[] labels = [$"Attribute  {c.AttributePoints}", $"Skill  {c.SkillPoints}", $"Proficiency  {c.ProficiencyPoints}"];
+        string[] labels = [$"Attribute  {Digits(c.AttributePoints)}", $"Skill  {Digits(c.SkillPoints)}", $"Proficiency  {Digits(c.ProficiencyPoints)}"];
         for (int i = 0; i < labels.Length; i++) {
             var amount = Text(labels[i], 18, Blue, true);
             amount.FontFeatures = Figures;
@@ -115,7 +116,7 @@ static class CharacterPage
     static void Skills(StackPanel page, Entry entry, CharacterStats c)
     {
         if (c.Skills == null) {
-            page.Children.Add(Text("Skill definitions unavailable. Re-import with the matching Native skills.txt file."));
+            page.Children.Add(Text("Skills are missing. Import this save again with the right Native folder."));
             return;
         }
         var grid = Grid("*,32,*");
@@ -125,7 +126,7 @@ static class CharacterPage
             var group = Column(key);
             foreach (var skill in c.Skills.Where(x => x.Attribute == key)) {
                 var change = entry.Progression.Find(x => x.SkillId == skill.Id);
-                Line(group, skill.Name, skill.Level.ToString(), change == null ? null : Signed(change.Value.Delta));
+                Line(group, skill.Name, Digits(skill.Level), change == null ? null : Signed(change.Value.Delta));
             }
             (key is "Strength" or "Agility" ? left : right).Children.Add(group);
         }
@@ -133,8 +134,8 @@ static class CharacterPage
         grid.Place(right, 2);
         page.Children.Add(grid);
         if (entry.Parent != null)
-            page.Children.Add(Text(entry.Parent.Character?.Skills == null ? "Previous skill levels unavailable." :
-                "Changes from the preceding save appear in brackets.", 17));
+            page.Children.Add(Text(entry.Parent.Character?.Skills == null ? "The previous save has no skill record." :
+                "Brackets show changes since the last save.", 17));
     }
 
     static void Proficiencies(StackPanel page, Entry entry, CharacterStats c)
@@ -142,16 +143,16 @@ static class CharacterPage
         string[] names = ["One-handed", "Two-handed", "Polearms", "Archery", "Crossbows", "Throwing", "Firearms (unused in Native)"];
         var previous = entry.Parent?.Character?.Proficiencies;
         page.Children.Add(Table(["Proficiency", "Previous", "Current"],
-            names.Select((name, i) => new[] { name, previous?[i].ToString("0.###") ?? "—",
-                c.Proficiencies[i].ToString("0.###") }), "52*,24*,24*", padding: 5));
+            names.Select((name, i) => new[] { name, previous == null ? "—" : Decimal(previous[i], "#,0.###"),
+                Decimal(c.Proficiencies[i], "#,0.###") }), "52*,24*,24*", padding: 5));
     }
 
     static void Progression(StackPanel page, Entry[] entries, int index)
     {
         var info = entries[index].Info;
-        page.Children.Add(Text($"Level {info.Level}   ·   {info.Experience} XP", 21, Blue, true));
+        page.Children.Add(Text($"Level {Digits(info.Level)}   ·   {Digits(info.Experience)} XP", 21, Blue, true));
         if (index == 0) {
-            page.Children.Add(Text("This first save is the starting point for comparisons."));
+            page.Children.Add(Text("This timeline has no earlier save."));
             return;
         }
         for (int i = index; i > 0; i--) {
@@ -163,12 +164,13 @@ static class CharacterPage
             page.Children.Add(title);
             page.Children.Add(DoubleRule());
             foreach (var change in e.Progression)
-                Line(page, change.Name, $"{change.Value.Before}  →  {change.Value.After}", Signed(change.Value.Delta));
-            if (e.Progression.Count == 0) page.Children.Add(Text("No changes in the recorded progression fields.", 18));
+                Line(page, change.Name, $"{Digits(change.Value.Before)}  →  {Digits(change.Value.After)}", Signed(change.Value.Delta));
             static bool Incomplete(CharacterStats? c) =>
                 c is not { Skills: not null, Renown: not null, Honour: not null, RightToRule: not null };
-            if (Incomplete(e.Save.Character) || Incomplete(before.Save.Character))
-                page.Children.Add(Text("Partial comparison. Some character fields are unavailable.", 17, Wine));
+            bool partial = Incomplete(e.Save.Character) || Incomplete(before.Save.Character);
+            if (e.Progression.Count == 0)
+                page.Children.Add(Text(partial ? "No change in the available details." : "No changes since the last save.", 18));
+            if (partial) page.Children.Add(Text("Some character details are missing.", 17, Wine));
         }
     }
 }
