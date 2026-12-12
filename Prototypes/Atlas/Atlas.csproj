@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- Match the existing friend assembly and resource URIs. Build only into the preview folder. -->
+    <AssemblyName>WarbandChronicle</AssemblyName>
+    <RootNamespace>WarbandChronicle</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <AvaloniaVersion>12.2.1</AvaloniaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Core/Chronicle.Core.csproj" />
+    <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" PrivateAssets="all" ExcludeAssets="all" />
+    <Compile Include="../../Desktop/Ink.cs;../../Desktop/BookArt.cs;../../Desktop/JournalText.cs" />
+    <AvaloniaXaml Include="../../Desktop/App.axaml" Link="App.axaml" />
+    <AvaloniaResource Include="../../Desktop/Assets/*.ttf;../../Desktop/Assets/*.jpg;../../Desktop/Assets/crest.svg"
+                      Link="Assets/%(Filename)%(Extension)" />
+    <None Include="../../Desktop/Assets/*.txt;../../Desktop/Assets/SOURCES.md" Link="Assets/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
