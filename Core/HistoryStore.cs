@@ -123,7 +123,7 @@ sealed partial class HistoryStore : IDisposable
     }
 
     public ImportResult Import(string label, ParsedSave save, string sha256, long? parent, bool root,
-                               bool newCampaign = false, bool reprocessOnly = false)
+                               bool newCampaign = false, bool reprocessOnly = false, string? recordingKey = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         var state = save.Native ?? throw new InvalidDataException("Import requires a complete Native save.");
@@ -132,6 +132,7 @@ sealed partial class HistoryStore : IDisposable
         using var create = Command("INSERT INTO campaigns(label) VALUES ($label) ON CONFLICT(label) DO NOTHING", tx);
         create.Parameters.AddWithValue("$label", label);
         bool first = create.ExecuteNonQuery() == 1;
+        if (recordingKey != null && first) throw new InvalidOperationException("Campaign changed.");
         if (newCampaign && !first)
             throw new ArgumentException("That campaign label already exists. Choose a different label.");
 
@@ -154,6 +155,11 @@ sealed partial class HistoryStore : IDisposable
         }
         if (reprocessOnly)
             throw new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.");
+
+        if (recordingKey != null) {
+            if (parent == null || save.SignatureKey != recordingKey || RecordingTip(campaign, recordingKey, tx) is not {} tip ||
+                tip.Id != parent || ticks <= tip.Ticks) throw new InvalidOperationException("Review required.");
+        }
 
         // An explicit parent is the only evidence of ancestry. A paused clock can repeat.
         if (parent.HasValue) {
