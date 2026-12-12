@@ -3,49 +3,40 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Threading;
+using System.Diagnostics;
 
 namespace WarbandChronicle;
 
 public sealed partial class App : Application
 {
     static Preview data = null!;
-    static Dictionary<Sheet,Bitmap> images = [];
+    static Relief map = null!;
     static string? output;
-    static bool terrain;
-    static Action fill = null!;
+    internal static readonly System.Diagnostics.Stopwatch Started = new();
+    internal static readonly List<string> Stats = [];
+
 
     [STAThread]
     public static int Main(string[] args)
     {
         string? Option(string key) => Array.IndexOf(args,key) is int i && i >= 0 && i+1 < args.Length ? args[i+1] : null;
+        Started.Start();
+        Stats.Add($"Entry working set {System.Diagnostics.Process.GetCurrentProcess().WorkingSet64/1048576d:F1} MiB");
         output = Option("--verify");
         try {
             string db = Option("--history") ?? throw new ArgumentException("Supply a Chronicle history file with --history.");
             data = Preview.Load(db,Option("--campaign"),Option("--tip") is string tip ? long.Parse(tip) : null);
-            var relief = new Relief(Option("--terrain"),data.Real.Sheets[0]);
-            terrain = relief.HasTerrain;
+            var sw=Stopwatch.StartNew();
+            using var relief = new Relief(Option("--terrain"),data.Real.Sheets[0]);
+            map = relief;
+            Stats.Add($"Terrain {sw.Elapsed.TotalMilliseconds:F1} ms");
             var app = AppBuilder.Configure<App>().UseWin32().UseSkia().UseHarfBuzz();
-            void Maps()
-            {
-                var cache = new Dictionary<string,Bitmap>();
-                foreach (var sheet in data.Real.Sheets.Concat(data.Demo.Sheets)) {
-                    var key = string.Join(",",sheet.Locations.Select(s=>$"{s.Code}/{s.FactionId}/{s.X}/{s.Y}")) +
-                        string.Join(",",sheet.Kingdoms.Select(k=>$"{k.Id}/{k.Colour}"));
-                    if (!cache.TryGetValue(key,out var image))
-                        cache.Add(key,image = relief.Draw(sheet));
-                    images.Add(sheet,image);
-                }
-            }
             if (output != null) {
                 app.SetupWithoutStarting();
-                Maps();
-                Verify.Run(new AtlasWindow(data,images,terrain),data,output);
+                Prepare();
+                Verify.Run(new AtlasWindow(data,map),data,output);
                 return 0;
             }
-            fill = Maps;
             app.StartWithClassicDesktopLifetime(args);
             return 0;
         } catch (Exception error) {
@@ -61,6 +52,15 @@ public sealed partial class App : Application
     static extern int MessageBoxW(nint owner, string message, string caption, int flags);
     static void ShowError(string message) => MessageBoxW(0,message,"Warband Chronicle · Atlas preview",16);
 
+    static void Prepare()
+    {
+        var first=data.Real.Sheets.LastOrDefault() ?? data.Demo.Sheets.FirstOrDefault();
+        if(first==null) return;
+        var sw=Stopwatch.StartNew();
+        map.Draw(first);
+        Stats.Add($"First political view {sw.Elapsed.TotalMilliseconds:F1} ms");
+    }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -71,8 +71,8 @@ public sealed partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
-            fill();
-            desktop.MainWindow = new AtlasWindow(data,images,terrain);
+            Prepare();
+            desktop.MainWindow = new AtlasWindow(data,map);
         }
         base.OnFrameworkInitializationCompleted();
     }

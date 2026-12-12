@@ -15,7 +15,7 @@ sealed class AtlasWindow : Window
 {
     internal const double PageWidth = 1360, PageHeight = 800;
     readonly Preview data;
-    readonly Dictionary<Sheet,Bitmap> images;
+    readonly Relief map;
     readonly bool terrain;
     readonly StackPanel ledger = new(), step = new();
     readonly TextBlock hint = Text("",17,Gold,true);
@@ -34,11 +34,11 @@ sealed class AtlasWindow : Window
     static readonly IBrush Leather = Brush.Parse("#502415");
     static readonly IBrush Trim = Brush.Parse("#B9955F");
 
-    public AtlasWindow(Preview data, Dictionary<Sheet,Bitmap> images, bool terrain)
+    public AtlasWindow(Preview data, Relief map)
     {
         this.data = data;
-        this.images = images;
-        this.terrain = terrain;
+        this.map = map;
+        terrain = map.HasTerrain;
         Title = "Warband Chronicle · Atlas of Calradia · Isolated preview";
         Width = PageWidth; Height = PageHeight;
         MinWidth = 930; MinHeight = 560;
@@ -199,7 +199,7 @@ sealed class AtlasWindow : Window
         fact = FrameIndex==0 ? "Opening record" : changed+holders==0 ? "No change of rule or ownership" :
             changed==0 ? $"{Count(holders,"change")} of holder    ·    Same kingdom" :
             $"{Count(changed,"settlement")} under new rule    ·    {Count(holders,"change")} of holder";
-        Chart.Load(Current,images[Current],chosen,focus);
+        Chart.Load(Current,map.Draw(Current,focus),chosen,focus);
         ledger.Children.Clear();
         var tabs = Sections(["Synthetic demo","Campaign saves"],Path.Synthetic?0:1,i=>Switch(i==0));
         tabs.HorizontalAlignment=HorizontalAlignment.Center;

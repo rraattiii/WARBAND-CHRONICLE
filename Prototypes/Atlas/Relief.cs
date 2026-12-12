@@ -9,39 +9,44 @@ namespace WarbandChronicle;
 
 // Original cartographic rendering. No Native textures or map tiles are bundled.
 // The installed terrain table is optional and contributes relief and water only.
-sealed class Relief
+sealed class Relief : IDisposable
 {
     public const int Width = 1600, Height = 1184;
     public static Point Project(float x, float y) => new((x + 194d) * 4, (150d - y) * 4);
     public static Point World(Point p) => new(p.X / 4 - 194, 150 - p.Y / 4);
     const int Pixels = Width * Height;
     readonly byte[] surface = new byte[Pixels];
-    readonly float[] elevation = new float[Pixels];
+    readonly int[] buffer = new int[Pixels];
     readonly int[] nearest = new int[Pixels];
     readonly float[] tone = new float[Pixels];
-    readonly int[] water = new int[Pixels];
-    readonly List<(int X, int Y, int Type)> signs = [];
+    readonly List<(int X, int Y, int Type, float Size, float Tilt)> signs = [];
     readonly (string Code, Point Position)[] sites;
     public bool HasTerrain { get; }
     public Relief(string? file, Sheet first)
     {
-        sites = first.Locations.Where(Located).Select(s => (s.Code, PointOf(s))).ToArray();
-        if (sites.Length == 0) throw new InvalidDataException("There are no usable locations.");
+        sites = first.Locations.Where(Located).OrderBy(s => s.Code,StringComparer.Ordinal).Select(s => (s.Code, PointOf(s))).ToArray();
+        var elevation = new float[Pixels];
         if (File.Exists(file)) {
-            ReadGround(file);
-            HasTerrain = true;
-        } else Array.Fill(surface, (byte)3);
-        Compute();
+            try {
+                ReadGround(file, elevation);
+                HasTerrain = true;
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+                or FormatException or OverflowException or IndexOutOfRangeException) {
+                Array.Clear(elevation);
+            }
+        }
+        if (!HasTerrain) Array.Fill(surface, (byte)3);
+        Compute(elevation);
     }
 
     public static bool Located(Settlement s) => s.X is float x && float.IsFinite(x) && s.Y is float y && float.IsFinite(y);
     public static Point PointOf(Settlement s) => Project(s.X!.Value, s.Y!.Value);
 
-    void ReadGround(string file)
+    void ReadGround(string file, float[] elevation)
     {
         using var input = File.OpenText(file);
         string Next() => input.ReadLine() ?? throw new InvalidDataException("Incomplete terrain data.");
-        static float Real(string n) => float.Parse(n, CultureInfo.InvariantCulture);
+        static float Real(string n) => float.Parse(n, CultureInfo.InvariantCulture) is var f && float.IsFinite(f) ? f : throw new InvalidDataException();
         int vertices = int.Parse(Next(), CultureInfo.InvariantCulture);
         if (vertices is <= 0 or > 1_000_000) throw new InvalidDataException("Invalid terrain vertex count.");
         var v = new (Point P, float Z)[vertices];
@@ -50,9 +55,10 @@ sealed class Relief
             v[i] = (Project(Real(a[0]), Real(a[1])), Real(a[2]));
         }
         int faces = int.Parse(Next(), CultureInfo.InvariantCulture);
+        if (faces is <= 0 or > 2_000_000) throw new InvalidDataException();
         for (int i = 0; i < faces; i++) {
             var row = Next().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (row[2] != "3") continue;
+            if (row[2] != "3") throw new InvalidDataException();
             var a = v[int.Parse(row[3])]; var b = v[int.Parse(row[4])]; var c = v[int.Parse(row[5])];
             int left = Math.Max(0, (int)Math.Min(a.P.X, Math.Min(b.P.X,c.P.X)));
             int right = Math.Min(Width-1, (int)Math.Max(a.P.X, Math.Max(b.P.X,c.P.X)));
@@ -76,54 +82,101 @@ sealed class Relief
         }
     }
 
-    void Compute()
+    // Two reversible shears in world space. Apply them to sites and samples
+    // alike. Coastline, terrain and drawn markers keep their original coordinates.
+    static double Offset(double t) => 6.6*Math.Sin(t*.044) + 2.7*Math.Sin(t*.108+.9)
+        + 1.1*Math.Sin(t*.239+1.4) + .42*Math.Sin(t*.49);
+    static Point Warp(Point p)
     {
-        // Coast distance supplies the fine engraved lines along the shore.
-        for (int i = 0; i < Pixels; i++) water[i] = surface[i] == 0 ? 100 : 0;
-        for (int i = Width+1; i < Pixels; i++)
-            water[i] = Math.Min(water[i], 1 + Math.Min(water[i-Width], water[i-1]));
-        for (int i = Pixels-Width-2; i >= 0; i--)
-            water[i] = Math.Min(water[i], 1 + Math.Min(water[i+Width], water[i+1]));
+        var x = p.X + Offset(p.Y);
+        return new Point(x,p.Y + Offset(x+103));
+    }
 
-        // Calculate the illustrative nearest-settlement areas once. No territory
-        // polygons or front lines are asserted to be facts in the save.
-        Parallel.For(0, Height, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y => {
-            for (int x = 0; x < Width; x++) {
-                int i = y * Width + x;
-                int hash = unchecked((i*16807 ^ (i << 17)) * 134775813);
-                double grain = ((hash >> 20) & 255)/255d - .5;
-                double shade = grain*14 + Math.Sin(x*.045 + Math.Cos(y*.09))*2 + Math.Cos(y*.17+x*.07)*1.3;
-                if (water[i] > 0) {
-                    double d = water[i];
-                    shade += d < 3 ? -60 : d < 25 ? 32 - d*.6 - (d is 9 or 18 ? 23 : 0) : 10;
-                    if (d > 25 && (int)(y + 2*Math.Sin(x*.045 + y*.11)) % 15 == 0) shade -= 13;
-                } else if (x > 3 && y > 3 && x < Width-4 && y < Height-4) {
-                    float slope = elevation[i+3] + elevation[i+3*Width] - elevation[i-3] - elevation[i-3*Width];
-                    shade += Math.Clamp(slope * 20, -56, 34) - Math.Clamp(elevation[i]*2,0,23);
-                    if (surface[i] == 1 && (x + y*2)%8 < 2) shade -= 15;
-                    if (surface[i] is 10 or 11 or 12 or 13) shade -= 9;
-                }
-                tone[i] = (float)shade;
-                if (surface[i] is 0 or 8) continue;
-                double best = double.MaxValue;
-                for (int j = 0; j < sites.Length; j++) {
-                    var q = sites[j].Position;
-                    double dx = x-q.X, dy = y-q.Y;
-                    double dist = dx*dx+dy*dy;
-                    if (dist < best) { best = dist; nearest[i] = j; }
+    void Compute(float[] elevation)
+    {
+        var water = new byte[Pixels];
+        // A limited distance transform on sea only. Never wrap rows.
+        for(int i=0;i<Pixels;i++) water[i] = surface[i]==0 ? (byte)64 : (byte)0;
+        for(int y=0;y<Height;y++) for(int x=0;x<Width;x++) {
+            int i=y*Width+x;
+            if (x>0 && water[i]>water[i-1]+1) water[i]=(byte)(water[i-1]+1);
+            if (y>0 && water[i]>water[i-Width]+1) water[i]=(byte)(water[i-Width]+1);
+        }
+        for(int y=Height-1;y>=0;y--) for(int x=Width-1;x>=0;x--) {
+            int i=y*Width+x;
+            if (x<Width-1 && water[i]>water[i+1]+1) water[i]=(byte)(water[i+1]+1);
+            if (y<Height-1 && water[i]>water[i+Width]+1) water[i]=(byte)(water[i+Width]+1);
+        }
+        var positions=sites.Select(s=>Warp(s.Position)).ToArray();
+        Array.Fill(nearest,-1);
+        // For each tile retain every possible winner. A warped sample is
+        // within 40px of its unwarped tile centre (16 + 11 on each axis).
+        const int tile = 32;
+        Parallel.For(0, Height/tile, new ParallelOptions { MaxDegreeOfParallelism = 4 }, row => {
+            var candidates=new List<int>();
+            int y0=row*tile;
+            for(int x0=0;x0<Width;x0+=tile) {
+                var centre=new Point(x0+16,y0+16);
+                double radius=double.PositiveInfinity;
+                foreach(var q in positions) radius=Math.Min(radius,((Vector)(centre-q)).Length);
+                candidates.Clear();
+                for(int j=0;j<positions.Length;j++)
+                    if(((Vector)(centre-positions[j])).Length<=radius+80) candidates.Add(j);
+                for(int y=y0;y<y0+tile;y++)
+                for(int x=x0;x<x0+tile;x++) {
+                    int i=y*Width+x;
+                    int hash=unchecked((i*16807 ^ (i << 17)) * 134775813);
+                    double grain=((hash >> 20)&255)/255d-.5;
+                    double shade=grain*15+Math.Sin(x*.045+Math.Cos(y*.09))*2+Math.Cos(y*.17+x*.07)*1.3;
+                    if (surface[i]==0) {
+                        int d=water[i];
+                        shade+=d<=2 ? -64 : d<30 ? 34-d*.8-(d is 7 or 14 or 23 ? 26 : 0) : 8;
+                        if(d>26 && (int)(y+2*Math.Sin(x*.045+y*.11))%15==0) shade-=13;
+                    } else if (surface[i]==8) {
+                        if(x>0 && y>0 && (surface[i-1]!=8 || surface[i-Width]!=8)) shade-=25;
+                    } else {
+                        if (x>4 && y>4 && x<Width-5 && y<Height-5) {
+                            float slope=elevation[i+4]+elevation[i+4*Width]-elevation[i-4]-elevation[i-4*Width];
+                            shade+=Math.Clamp(slope*18,-54,38)-Math.Clamp(elevation[i]*2,0,22);
+                            if(surface[i]==1 && (x+2*y)%9<2) shade-=12;
+                            if(surface[i] is >=10 and <=13) shade-=10;
+                            if(surface[i-1]==8 || surface[i-Width]==8 || surface[i+1]==8 || surface[i+Width]==8) shade-=29;
+                        }
+                        var p=Warp(new Point(x,y));
+                        double best=double.MaxValue;
+                        foreach (int j in candidates) {
+                            double dx=p.X-positions[j].X,dy=p.Y-positions[j].Y;
+                            double dist=dx*dx+dy*dy;
+                            if(dist<best){best=dist;nearest[i]=j;}
+                        }
+                    }
+                    tone[i]=(float)shade;
                 }
             }
         });
-        var random = new Random(161);
-        for (int y = 14; y < Height-14; y+=12) {
-            for (int x = 14; x < Width-14; x+=14) {
-                int px = x + random.Next(9), py = y + random.Next(7);
-                int i = py*Width + px;
-                if (surface[i] == 1 && elevation[i] > 3 && random.Next(3) == 0) signs.Add((px,py,1));
-                else if (surface[i] is 10 or 11 or 12 or 13 && random.Next(2)==0) signs.Add((px,py,2));
+        var random=new Random(161);
+        for(int y=14;y<Height-26;y+=13)
+        for(int x=14;x<Width-26;x+=16) {
+            int px=x+random.Next(12),py=y+random.Next(9),i=py*Width+px;
+            if (surface[i]==1 && elevation[i]>3 && random.Next(5)<3) {
+                signs.Add((px,py,1,.62f+random.NextSingle()*.54f,random.NextSingle()*5-2.5f));
+            } else if(surface[i] is >=10 and <=13 && random.Next(4)!=0) {
+                for(int j=0;j<3;j++) {
+                    int tx=px+(j-1)*6,ty=py+random.Next(-5,6);
+                    if(surface[ty*Width+tx] is >=10 and <=13)
+                        signs.Add((tx,ty,2,.58f+random.NextSingle()*.47f,random.NextSingle()*2-1));
+                }
             }
         }
     }
+
+    internal bool Aligned(Settlement s) {
+        var p=PointOf(s);
+        int i=(int)Math.Round(p.Y)*Width+(int)Math.Round(p.X);
+        return nearest[i]>=0 && sites[nearest[i]].Code==s.Code;
+    }
+    internal bool WaterClear => Enumerable.Range(0,Pixels).All(i=>surface[i] is not (0 or 8) || nearest[i]<0);
+    internal bool SamePartition(Relief other) => nearest.AsSpan().SequenceEqual(other.nearest);
 
     // Print inks keep the saved hues distinct on a yellow paper ground.
     public static SKColor Ink(uint colour) => colour switch {
@@ -134,48 +187,82 @@ sealed class Relief
     };
     static byte Limit(double n) => (byte)Math.Clamp(n, 0, 255);
 
-    public Bitmap Draw(Sheet sheet)
+    // Only political control and emphasis change the wash. Holder changes
+    // reuse the same image. Three recent views bound memory during playback.
+    readonly List<(string Key, Bitmap Image)> recent=[];
+    internal int Cached => recent.Count;
+    public void Dispose()
     {
-        int[] owners = sites.Select(s => sheet.Index.GetValueOrDefault(s.Code)?.FactionId ?? -1).ToArray();
-        var colours = sheet.Kingdoms.ToDictionary(k => k.Id, k => Ink(k.Colour));
-        var wash = owners.Select(id => {
-            var ink = colours.GetValueOrDefault(id, new SKColor(167,146,118));
-            double alpha = id < 0 ? .11 : .49;
+        foreach(var item in recent) item.Image.Dispose();
+        recent.Clear();
+    }
+
+    public Bitmap Draw(Sheet sheet, int? focus=null)
+    {
+        int[] owners=sites.Select(s=>sheet.Index.GetValueOrDefault(s.Code)?.FactionId ?? -1).ToArray();
+        var key=focus+"|"+string.Join(',',owners)+"|"+string.Join(',',sheet.Kingdoms.Select(k=>$"{k.Id}/{k.Colour}"));
+        int found=recent.FindIndex(entry=>entry.Key==key);
+        if(found>=0) {
+            var hit=recent[found];
+            recent.RemoveAt(found);
+            recent.Add(hit);
+            return hit.Image;
+        }
+        var colours=sheet.Kingdoms.ToDictionary(k=>k.Id,k=>Ink(k.Colour));
+        var wash=owners.Select(id=>{
+            var ink=colours.GetValueOrDefault(id,new SKColor(167,146,118));
+            double alpha=id<0 ? .1 : focus==null ? .49 : focus==id ? .68 : .20;
             return new SKColor(Limit(252+(ink.Red-252)*alpha),Limit(224+(ink.Green-224)*alpha),Limit(172+(ink.Blue-172)*alpha));
         }).ToArray();
-        using var bitmap = new SKBitmap(Width, Height, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        var buffer = new int[Pixels];
-        for (int i = 0; i < Pixels; i++) {
-            var c = wash[nearest[i]];
-            float shade = tone[i];
-            if (surface[i] is 0 or 8) c = surface[i] == 8 ? new(92,134,136) : new SKColor(140,169,161);
-            else if (i > Width) {
-                int id = owners[nearest[i]];
-                if (surface[i-1] != 0 && owners[nearest[i-1]] != id ||
-                    surface[i-Width] != 0 && owners[nearest[i-Width]] != id) shade -= 97;
-                else if (i > Width*4 && (owners[nearest[i-3]] != id || owners[nearest[i-3*Width]] != id))
-                    shade -= 31;
+        using var bitmap=new SKBitmap(Width,Height,SKColorType.Bgra8888,SKAlphaType.Opaque);
+        Parallel.For(0,Height,new ParallelOptions {MaxDegreeOfParallelism=4}, y=>{
+            for(int x=0;x<Width;x++) {
+                int i=y*Width+x, site=nearest[i];
+                float shade=tone[i];
+                SKColor c;
+                if(surface[i]==0) c=new(140,169,161);
+                else if(surface[i]==8) c=new(83,129,145);
+                else if(site<0) c=new(237,212,168);
+                else {
+                    c=wash[site];
+                    int id=owners[site];
+                    bool Across(int j)=>nearest[j]>=0 && owners[nearest[j]]!=id;
+                    if((x>0 && Across(i-1)) || (y>0 && Across(i-Width))) shade-=98;
+                    else if((x>=3 && Across(i-3)) || (y>=3 && Across(i-3*Width))
+                        || (x+2<Width && Across(i+2)) || (y+2<Height && Across(i+2))) shade-=24;
+                }
+                buffer[i]=unchecked((int)0xff000000) | Limit(c.Red+shade)<<16 | Limit(c.Green+shade)<<8 | Limit(c.Blue+shade);
             }
-            buffer[i] = unchecked((int)0xff000000) | Limit(c.Red+shade)<<16 | Limit(c.Green+shade)<<8 | Limit(c.Blue+shade);
-        }
-        Marshal.Copy(buffer, 0, bitmap.GetPixels(), buffer.Length);
-        using var canvas = new SKCanvas(bitmap);
-        using var pen = new SKPaint { IsAntialias=true, Color=new SKColor(66,48,25,128), StrokeWidth=1.4f };
-        foreach (var (x,y,kind) in signs) {
-            if (kind == 1) {
-                canvas.DrawLine(x-10,y+5,x,y-10,pen);
-                canvas.DrawLine(x,y-10,x+10,y+5,pen);
-                for (int j=0;j<4;j++) canvas.DrawLine(x+j*2,y-9+j*3,x+j*2-3,y+4,pen);
+        });
+        Marshal.Copy(buffer,0,bitmap.GetPixels(),buffer.Length);
+        using var canvas=new SKCanvas(bitmap);
+        using var pen=new SKPaint { IsAntialias=true,StrokeWidth=1.25f,StrokeCap=SKStrokeCap.Round };
+        foreach(var (x,y,kind,size,tilt) in signs) {
+            canvas.Save();
+            canvas.Translate(x,y);
+            canvas.Scale(size);
+            if(kind==1) {
+                pen.Color=new SKColor(73,50,30,146);
+                canvas.DrawLine(-10,5,tilt-3,-6,pen);
+                canvas.DrawLine(tilt-3,-6,tilt,-10,pen);
+                canvas.DrawLine(tilt,-10,10,5,pen);
+                for(int j=1;j<5;j++) canvas.DrawLine(tilt+(10-tilt)*j/5,-10+j*3,j*2-3,4,pen);
             } else {
-                canvas.DrawLine(x,y-6,x,y+5,pen);
-                for(int d=-3;d<=2;d+=3) {
-                    canvas.DrawLine(x,y+d-2,x-4,y+d+2,pen);
-                    canvas.DrawLine(x,y+d-2,x+4,y+d+2,pen);
+                pen.Color=new SKColor(51,72,38,170);
+                canvas.DrawLine(tilt,-6,0,6,pen);
+                for(int d=-3;d<=3;d+=3) {
+                    float w=3+d*.32f;
+                    canvas.DrawLine(tilt*.5f,d-2,-w,d+2,pen);
+                    canvas.DrawLine(tilt*.5f,d-2,w,d+2,pen);
                 }
             }
+            canvas.Restore();
         }
         canvas.Flush();
-        return new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Opaque, bitmap.GetPixels(),
-            new PixelSize(Width,Height),new Vector(96,96), bitmap.RowBytes);
+        var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
+            new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
+        recent.Add((key,image));
+        if(recent.Count>3) {recent[0].Image.Dispose();recent.RemoveAt(0);}
+        return image;
     }
 }
