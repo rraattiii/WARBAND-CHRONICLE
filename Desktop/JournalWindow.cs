@@ -33,9 +33,13 @@ sealed partial class JournalWindow : Window
     int index, tab, section;
     double titleSize = 46;
 
-    public JournalWindow(string? profile)
+    bool startInRegister;
+
+    public JournalWindow(string? profile, bool settlements = false)
     {
         this.profile = profile;
+        startInRegister = settlements;
+        if (settlements) tab = 4;
         Title = "Warband Chronicle";
         Width = 1366;
         Height = 768;
@@ -368,6 +372,10 @@ sealed partial class JournalWindow : Window
             sections[i].Classes.Set("selected", i == tab);
         if (tab == 4) {
             realm ??= new RealmPage(this, profile, article.ScrollToHome);
+            if (startInRegister) {
+                realm.OpenSettlements();
+                startInRegister = false;
+            }
             realm.FitDirectory(article.Bounds.Height);
             article.Content = realm.Body;
             realm.Show(journal.Entries, index);

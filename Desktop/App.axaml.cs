@@ -24,10 +24,12 @@ public sealed partial class App : Application
             desktop.MainWindow = args switch {
                 [] => new JournalWindow(null),
                 ["--db", var profile] => new JournalWindow(profile),
+                ["--db", var profile, "--settlements"] => new JournalWindow(profile, true),
+                ["--settlements"] => new JournalWindow(null, true),
                 _ => new Avalonia.Controls.Window {
                     Title = "Warband Chronicle", Width = 420, Height = 100,
                     Content = new Avalonia.Controls.TextBlock {
-                        Text = "Usage: WarbandChronicle.exe [--db PROFILE]", Margin = new Thickness(20)
+                        Text = "Usage: WarbandChronicle.exe [--db PROFILE] [--settlements]", Margin = new Thickness(20)
                     }
                 }
             };

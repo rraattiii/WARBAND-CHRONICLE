@@ -81,6 +81,9 @@ sealed class Entry(Snapshot save, Snapshot? parent)
             return ("The first record", $"This is the earliest record of our company. {tasks}");
         }
 
+        if (Save.Transfers is { Length: > 0 } deeds && Parent.Transfers != null)
+            return SettlementText.News(deeds);
+
         // A save records the result, not the cause. Leave the other figures in the ledger.
         var (title, text) = Company();
         if (Save.Politics is not { Length: > 0 } changes || Parent.Politics == null)

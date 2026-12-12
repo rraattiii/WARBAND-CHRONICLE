@@ -18,7 +18,17 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
     SnapshotInfo Current => entries[index].Info;
     public StackPanel Body { get; } = new();
     public Task Ready { get; private set; } = Task.CompletedTask;
-    public void FitDirectory(double height) => nobles.FitDirectory(height - 38);
+    public void FitDirectory(double height)
+    {
+        nobles.FitDirectory(height - 38);
+        int next = Math.Clamp((int)((height - 214) / 51), 4, 24);
+        if (next == placeSize) return;
+        placePage = placePage * placeSize / next;
+        placeSize = next;
+        if (section == 3 && placeRows.Parent == Body) DrawPlaces();
+    }
+
+    public void OpenSettlements() => section = 3;
 
     public void Show(Entry[] path, int position)
     {
@@ -26,36 +36,50 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         entries = path;
         index = position;
         realm = null;
+        places = [];
         Open(section);
     }
 
-    void Open(int tab, int? faction = null)
+    void Open(int tab, int? faction = null, Settlement? holder = null)
     {
         section = tab;
         int version = ++request;
         Header();
         if (section == 2) {
             Body.Children.Add(nobles.Body);
-            if (faction.HasValue) nobles.ShowFaction(Current, faction.Value);
+            nobles.Timeline = entries.Take(index + 1).ToArray();
+            if (holder?.Lord is > 0 && holder.OwnerCode != null)
+                nobles.ShowOwner(Current, (int)holder.Lord, holder.OwnerCode);
+            else if (faction.HasValue) nobles.ShowFaction(Current, faction.Value);
             else nobles.Show(Current);
             Ready = nobles.Ready;
-        } else if (realm != null || entries[index].Save.Politics == null) {
-            Draw();
-            Ready = Task.CompletedTask;
         } else Ready = Load(Current.Id, version);
     }
 
     async Task Load(long id, int version)
     {
-        Body.Children.Add(Text("Opening the register…"));
         try {
-            var state = await Task.Run(() => {
-                using var store = new HistoryStore(profile);
-                return store.GetRealm(id);
-            });
-            if (version != request) return;
-            realm = state;
-            Draw();
+            if (realm == null) {
+                Body.Children.Add(Text("Opening the register…"));
+                var result = await Task.Run(() => {
+                    using var store = new HistoryStore(profile);
+                    return (State: store.GetRealm(id), Places: store.SettlementsAt(id));
+                });
+                if (version != request) return;
+                realm = result.State;
+                places = result.Places;
+                if (!places.Any(s => s.FactionId == placeFilter.Faction)) placeFilter.Faction = null;
+            }
+            if (section == 3 && placeCode is string code) {
+                Header();
+                Body.Children.Add(Text("Opening the record…"));
+                var history = await Task.Run(() => {
+                    using var store = new HistoryStore(profile);
+                    return store.SettlementHistory(id, code);
+                });
+                if (version != request) return;
+                PlaceDetail(history);
+            } else Draw();
         } catch (Exception e) {
             if (version != request) return;
             Header();
@@ -70,7 +94,12 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
         scrollHome();
         var header = Grid("Auto,*");
         header.Margin = new Thickness(0, 0, 0, 6);
-        header.Place(Sections(["Kingdoms", "Diplomacy", "Nobility"], section, n => Open(n)));
+        var tabs = Sections(["Kingdoms", "Diplomacy", "Nobility", "Settlements"], section, n => {
+            if (n == 3) placeCode = null;
+            Open(n);
+        });
+        tabs.Spacing = 8;
+        header.Place(tabs);
         if (section != 2) {
             var stamp = Caps($"{Entry.Date(Current)}   ✦   {Current.CampaignTime}", size: 17);
             stamp.TextAlignment = TextAlignment.Right;
@@ -93,6 +122,7 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
     void Draw()
     {
         Header();
+        if (section == 3) { PlaceDirectory(); return; }
         if (realm == null) {
             if (section == 1 && view == 2) Diplomacy();
             else {
@@ -218,6 +248,17 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
             state.Pair(k.Id, supporters.Id) is { } pair) {
             Line("Relations", $"Towards you   {Raw(pair.From(k.Id))}     ·     Yours   {Raw(pair.From(supporters.Id))}");
         }
+        if (entries[index].Save.Transfers != null) {
+            var lands = places.Where(s => s.FactionId == k.Id).ToArray();
+            Body.Children.Add(Link(Text(PlaceCounts(lands) + "   ›", 19, Blue, true), "Controlled settlements", () => {
+                placeFilter = new() { Faction = k.Id };
+                mine = false;
+                placePage = 0;
+                SelectPlace(null);
+            }));
+            foreach (var group in lands.GroupBy(s => s.Kind).OrderBy(g => g.Key == "Town" ? 0 : g.Key == "Castle" ? 1 : 2))
+                Line(group.Key + (group.Count() == 1 ? "" : "s"), string.Join(", ", group.Select(s => s.Name).Order()));
+        } else Body.Children.Add(Text("No settlement register for this save.", 17, Blue));
         Body.Children.Add(Caps("Latest change", size: 18));
         Ledger(k.Id, compact: true);
     }

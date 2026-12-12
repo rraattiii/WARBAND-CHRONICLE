@@ -35,6 +35,16 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         if (list.Parent != null) DrawRows();
     }
 
+    public Entry[] Timeline { get; set; } = [];
+
+    public void ShowOwner(SnapshotInfo info, int troop, string code)
+    {
+        selected = (troop, code);
+        overview = false;
+        snapshot = info;
+        Ready = Load(info, ++request);
+    }
+
     public void ShowFaction(SnapshotInfo info, int id)
     {
         filter.Search = "";
@@ -231,7 +241,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
         list.Children.Add(Pager(page, results.Count, p => { page = p; DrawRows(); }, directorySize));
     }
 
-    static Grid Pager(int position, int count, Action<int> select, int size = PageSize)
+    internal static Grid Pager(int position, int count, Action<int> select, int size = PageSize)
     {
         var nav = Grid("*,Auto,*");
         nav.Margin = new Thickness(0, 7, 0, 0);

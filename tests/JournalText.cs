@@ -4,6 +4,7 @@
 #:property NuGetAudit=false
 #:project ../Core/Chronicle.Core.csproj
 #:include ../Desktop/Journal.cs
+#:include ../Desktop/SettlementRegister.cs
 #:include ../Desktop/JournalText.cs
 #:include ../Desktop/PlayerMessages.cs
 
@@ -104,4 +105,65 @@ Equal(PlayerMessages.Import(new ArgumentException("Save predates its parent. Use
 Equal(PlayerMessages.Import(new EndOfStreamException()), "This save is incomplete. Choose another file.");
 Equal(PlayerMessages.History(new InvalidDataException("Unsupported history database version. No changes made.")),
     "This version of Chronicle can’t open that history. The records are unchanged.");
+
+// A fief belongs to a person, even if its controlling kingdom does not change.
+var elm = new Settlement("p_village_9", "Elm", "Village", 2, "North", -1, null, null, 39, -5,
+    "Normal", "p_town_1", "Oak", 0, 0, null, null, null, null, 6, 0, null);
+var owned = elm with { Lord = 0, OwnerCode = "trp_player", OwnerName = "Aldric" };
+var oak = elm with { Kind = "Town", Code = "p_town_1", Name = "Oak", Status = "No siege",
+    BoundCode = null, BoundName = null, Lord = 5, OwnerCode = "trp_lord", OwnerName = "Count Rowan" };
+var taken = oak with { FactionId = 3, Kingdom = "South", Status = "Under siege", Garrison = 80 };
+var raided = owned with { Status = "Being raided", BoundCode = "p_castle_3", BoundName = "Birch",
+    Relation = 6, Buildings = 2, Prosperity = 61 };
+var unknown = elm with { Lord = null, Relation = null, Prosperity = null, Garrison = null };
+var transfers = Transfer.Between([elm, oak], [taken, owned]);
+var old = first with { Transfers = [] };
+Entry With(Transfer[] items) => new(later with { Transfers = items }, old);
+Equal(With(transfers).Summary(), "We now hold Elm.");
+Equal(With(Transfer.Between([owned], [elm])).Summary(), "We no longer hold Elm.");
+Equal(With(Transfer.Between([oak], [taken])).Summary(), "Oak is now under the rule of South.");
+Equal(With(Transfer.Between([oak with { Lord = -1, OwnerName = null, OwnerCode = null }], [oak])).Summary(),
+    "Count Rowan now holds Oak.");
+Equal(With(Transfer.Between([elm, oak], [owned, oak with { Lord = 0, OwnerCode = "trp_player", OwnerName = "Aldric" }])).Summary(),
+    "We hold 2 new fiefs.");
+Equal(Transfer.Between([unknown], [owned]).Length.ToString(), "0");
+Equal(Transfer.Between([owned], [unknown]).Length.ToString(), "0");
+Equal(Transfer.Between([owned], [raided]).Length.ToString(), "0");
+Equal((elm with { Lord = -2 }).Ownership, "Reserved");
+Equal((elm with { Lord = -3 }).Ownership, "Declined");
+Equal(unknown.Wealth, null);
+Equal(elm.Wealth, "Poor");
+Equal(raided.Wealth, "Rich");
+Equal(string.Join(" / ", SettlementText.Changes(owned, raided)),
+    "Bound to   Oak → Birch / Normal → Being raided / Prosperity   39 → 61 / Relation   -5 → 6 / Mill now listed");
+Equal(SettlementText.Changes(raided, owned with {Status = "Recovering"})[1], "Being raided → Recovering");
+Equal(SettlementText.Changes(raided with { Status = "Recovering" }, owned)[1], "Recovering → Normal");
+Equal(string.Join(" / ", SettlementText.Changes(oak, taken)),
+    "Kingdom   North → South / No siege → Under siege / Garrison   6 → 80");
+Equal(SettlementText.Changes(taken, oak)[1], "Under siege → No siege");
+Equal(SettlementText.Changes(elm, unknown).Count.ToString(), "0");
+var filter = new SettlementFilter();
+string Find() => string.Join(",", filter.Apply([raided, taken],transfers).Select(s => s.Name));
+filter.Search = "village_9";
+Equal(Find(), "");
+filter.Search = "eLM";
+Equal(Find(), "Elm");
+filter.Search = "";
+foreach (string key in SettlementFilter.Orders) {
+    filter.Order = key;
+    Equal(Find(), key is "Relation" or "Prosperity" ? "Oak,Elm" : "Elm,Oak");
+}
+filter.Order = "Garrison";
+filter.Descending = true;
+Equal(Find(), "Oak,Elm");
+filter.Descending = false;
+filter.Faction = 3;
+Equal(Find(), "Oak");
+filter.Faction = null;
+foreach (var (group, expected) in new[] { ("Villages","Elm"), ("Towns","Oak"), ("Castles",""),
+         ("Player-owned","Elm"), ("New owners","Elm"), ("Raided villages","Elm"), ("Under siege","Oak"),
+         ("Unassigned",""), ("Changed hands","Elm,Oak") }) {
+    filter.Group = group;
+    Equal(Find(), expected);
+}
 Console.WriteLine($"Journal wording and formatting passed {checks} checks.");

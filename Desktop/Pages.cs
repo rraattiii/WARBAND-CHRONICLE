@@ -36,8 +36,11 @@ static class Pages
     {
         var s = entry.Info;
         page.Children.Add(Text(entry.Summary(), 22));
-        if (entry.Save.Politics is { Length: > 1 } changes && entry.Parent?.Politics != null)
-            page.Children.Add(Text($"{Count(changes.Length - 1, "other change")} in Realm.", 17, Blue));
+        bool land = entry.Save.Transfers is { Length: > 0 } && entry.Parent?.Transfers != null;
+        if (land && entry.Save.Transfers!.Length > 1)
+            page.Children.Add(Text($"{Count(entry.Save.Transfers.Length, "settlement")} changed hands. See Settlements under Realm.", 17, Blue));
+        if (entry.Save.Politics is { Length: > 0 } changes && entry.Parent?.Politics != null && changes.Length > (land ? 0 : 1))
+            page.Children.Add(Text($"{Count(changes.Length - (land ? 0 : 1), "other change")} in Realm.", 17, Blue));
         if (entry.Parent == null) {
             page.Children.Add(Flourish());
             page.Children.Add(Table(["Company ledger", "First record"], [
@@ -51,7 +54,7 @@ static class Pages
         // A single outcome is already named in the journal. Keep every title when several quests end.
         bool single = entry.Quests.Count(q => q.Transition is "completedSuccessfully" or "failed") == 1;
         foreach (var q in entry.Quests) {
-            if (single && q.Transition is ("completedSuccessfully" or "failed")) continue;
+            if (!land && single && q.Transition is ("completedSuccessfully" or "failed")) continue;
             var quest = entry.Save.QuestStates[q.QuestId];
             page.Children.Add(QuestCard(quest, null));
         }

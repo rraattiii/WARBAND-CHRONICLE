@@ -46,9 +46,9 @@ sealed partial class NobilityPage
     {
         try {
             long id = snapshot.Id;
-            var history = await Task.Run(() => {
+            var (history, lands) = await Task.Run(() => {
                 using var store = new HistoryStore(profile);
-                return store.HistoryOf(id, troop, code);
+                return (store.HistoryOf(id, troop, code), store.SettlementsAt(id));
             });
             if (version != request) return;
             Body.Children.Clear();
@@ -93,6 +93,13 @@ sealed partial class NobilityPage
                     Body.Children.Add(Text(n.Captive == true ? $"Held by {party}" : $"Leads {party}", 17));
                 if (n.Center is string town) Body.Children.Add(Text($"Recorded location   ·   {town}", 17));
             }
+            if (Timeline.LastOrDefault()?.Save.Transfers != null) {
+                var held = lands.Where(s => s.OwnerCode == code).Select(s => s.Name).Order().ToArray();
+                string possessions = held.Length > 0 ? string.Join(", ", held) :
+                    lands.Any(s => s.Ownership == "Unknown") ? "None confirmed" : "None";
+                Body.Children.Add(Text("Fiefs   ·   " + possessions, 18, Blue, true));
+            }
+            RealmPage.FiefHistory(Body, Timeline, code);
             var band = Grid("*,*,*,*,*");
             band.Margin = new Thickness(0, 9, 0, 6);
             void Stat(int index, string label, long? value)
