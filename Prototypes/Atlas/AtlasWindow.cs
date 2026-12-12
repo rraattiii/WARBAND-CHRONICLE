@@ -11,7 +11,7 @@ using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
 
-sealed class AtlasWindow : Window
+sealed partial class AtlasWindow : Window
 {
     internal const double PageWidth = 1360, PageHeight = 800;
     readonly Preview data;
@@ -59,7 +59,7 @@ sealed class AtlasWindow : Window
         };
         stage.Place(HeadingBar());
         Path = data.Demo;
-        Chart = new Chart(s=>{Stop();chosen=s.Code;Paint();}, v=>hint.Text = v ?? fact);
+        Chart = new Chart(Select, v=>hint.Text = v ?? fact);
         sheet.Place(new Image { Source = BookArt.DialogPaper, Stretch=Stretch.Fill },1);
         sheet.Place(new Border { Background = new LinearGradientBrush {
             StartPoint=RelativePoint.TopLeft, EndPoint=new RelativePoint(1,0,RelativeUnit.Relative),
@@ -69,9 +69,12 @@ sealed class AtlasWindow : Window
         var edge = new Border { BorderBrush=Brush.Parse("#7D5427"),BorderThickness=new Thickness(1),
             Margin = new Thickness(6),IsHitTestVisible=false };
         sheet.Place(edge);
-        var journal = Scroll(ledger);
-        journal.Margin = new Thickness(26,12,24,9);
-        sheet.Place(journal,1);
+        var page=Ink.Grid(rows:"*,Auto");
+        page.Margin=new Thickness(22,9,20,7);
+        page.Place(Scroll(ledger));
+        page.Place(Legend(),row:1);
+        sheet.Place(page,1);
+        sheet.Place(FindPanel());
         var cover = Ink.Grid();
         cover.Margin = new Thickness(15,0);
         cover.Place(new Border { Background=Leather, BorderBrush=Trim, BorderThickness=new Thickness(2), Padding=new Thickness(14),
@@ -96,18 +99,22 @@ sealed class AtlasWindow : Window
         stage.Place(foot,row:2);
         clock.Tick+=(_,_)=>Advance();
         Closed+=(_,_)=>clock.Stop();
-        KeyDown+=(_,e)=>{
+        AddHandler(KeyDownEvent,(_,e)=>{
+            if(finder.IsVisible) { FindKey(e);return; }
+            if(e.Key==Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { Find();e.Handled=true;return; }
             switch(e.Key) {
                 case Key.Space: Toggle(); break;
                 case Key.Left: Go(FrameIndex-1); break;
                 case Key.Right: Go(FrameIndex+1); break;
                 case Key.Home: Go(0); break;
                 case Key.End: Go(Path.Sheets.Length-1); break;
-                case Key.Escape: Stop(); focus=null; Chart.Magnify(0); Paint(); break;
+                case Key.Add: case Key.OemPlus: Chart.Magnify(1.25); break;
+                case Key.Subtract: case Key.OemMinus: Chart.Magnify(.8); break;
+                case Key.Escape: Stop(); focus=null; chosen=null; Paint(); break;
                 default: return;
             }
             e.Handled = true;
-        };
+        },Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Switch(true);
     }
 
@@ -135,18 +142,19 @@ sealed class AtlasWindow : Window
         line.Margin=new Thickness(18,0);
         line.Place(new Border { Height=2, Background=Trim });
         hint.Margin=new Thickness(16,0);
-        hint.MaxWidth=508;hint.TextTrimming=TextTrimming.CharacterEllipsis;hint.TextWrapping=TextWrapping.NoWrap;
+        hint.MaxWidth=432;hint.TextTrimming=TextTrimming.CharacterEllipsis;hint.TextWrapping=TextWrapping.NoWrap;
         line.Place(hint,1);
         line.Place(new Border { Height=2, Background=Trim },2);
         header.Place(line,1);
         var zoom = new StackPanel { Orientation=Orientation.Horizontal, Spacing=14,VerticalAlignment=VerticalAlignment.Center };
         void Tool(string label,string help,Action action) {
-            var button=Link(Text(label,label=="Fit map" ? 18 : 25,Gold,true),help,action);
+            var button=Link(Text(label,label.Length>1 ? 18 : 25,Gold,true),help,action);
             ToolTip.SetTip(button,help);
             zoom.Children.Add(button);
         }
+        Tool("Find","Find settlement",Find);
         Tool("−","Zoom out",()=>Chart.Magnify(.75));
-        Tool("Fit map","Fit map",()=>{focus=null;Chart.Magnify(0);Paint();});
+        Tool("Reset view","Reset view",()=>{focus=null;Chart.Magnify(0);Paint();});
         Tool("+","Zoom in",()=>Chart.Magnify(1.4));
         header.Place(zoom,2);
         return header;
@@ -154,6 +162,7 @@ sealed class AtlasWindow : Window
 
     internal void Switch(bool synthetic)
     {
+        CloseFind();
         Path = synthetic ? data.Demo : data.Real;
         focus=null;chosen=null;Chart.Magnify(0);
         Go(synthetic ? 1 : 0);
@@ -185,7 +194,7 @@ sealed class AtlasWindow : Window
         if (biggest!=null) chosen=biggest.Code;
         if (chosen==null || !Current.Index.ContainsKey(chosen))
             chosen = Current.Locations.Where(s=>s.Kind=="Town" && Relief.Located(s)).MinBy(s=>s.X*s.X+s.Y*s.Y)?.Code;
-        if (chosen!=null) Chart.Reveal(Current.Index[chosen]);
+        if (chosen!=null && biggest!=null) Chart.Reveal(Current.Index[chosen]);
         Paint();
     }
 
@@ -205,8 +214,10 @@ sealed class AtlasWindow : Window
         tabs.HorizontalAlignment=HorizontalAlignment.Center;
         ledger.Children.Add(tabs);
         var title = Ink.Grid("*,Auto");
-        title.Margin=new Thickness(0,10,0,4);
-        title.Place(Heading(Date(Current.Info.CampaignDate),32));
+        title.Margin=new Thickness(0,2,0,2);
+        var date=Heading(Date(Current.Info.CampaignDate),29);
+        date.Margin=new Thickness(0);
+        title.Place(date);
         title.Place(Text(Current.Info.CampaignTime,21,Blue,true),1);
         ledger.Children.Add(title);
         ledger.Children.Add(DoubleRule());
@@ -219,7 +230,7 @@ sealed class AtlasWindow : Window
     {
         const string widths = "48*,17*,18*,17*";
         var header = Ink.Grid(widths);
-        header.Margin=new Thickness(0,6,0,4);
+        header.Margin=new Thickness(0,3,0,2);
         string[] names=["Kingdom","Towns","Castles","Villages"];
         for(int j=0;j<4;j++) {
             var t=Caps(names[j],size:16);
@@ -230,21 +241,21 @@ sealed class AtlasWindow : Window
         ledger.Children.Add(Rule());
         foreach(var k in Current.Kingdoms.Where(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))) {
             var row=Ink.Grid(widths);
-            row.Margin=new Thickness(0,4);
+            row.Margin=new Thickness(0,1);
             var name=Ink.Grid("26,*");
             name.Place(new Avalonia.Controls.Shapes.Path {
                 Data=Geometry.Parse("M1 1H18V11Q18 17 9.5 22Q1 17 1 11Z"),
                 Stroke=Brown,StrokeThickness=1.35,Fill=Chart.Pigment(k.Colour),Width=21,Height=24,
                 HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center });
             var label = k.Name.StartsWith("Kingdom of ",StringComparison.Ordinal) ? k.Name[11..] : k.Name;
-            name.Place(Text(label,18,focus==k.Id?Wine:Blue,true),1);
+            name.Place(Text(label,17,focus==k.Id?Wine:Blue,true,23),1);
             row.Place(name);
             int column=0;
             foreach (var kind in new[]{"Town","Castle","Village"}) {
                 int Total(Sheet page) => page.Locations.Count(s=>s.FactionId==k.Id && s.Kind==kind);
                 int count=Total(Current);
                 int diff=FrameIndex==0 ? 0 : count-Total(Path.Sheets[FrameIndex-1]);
-                var value=Text(Digits(count),18,Brown,true);
+                var value=Text(Digits(count),17,Brown,true,23);
                 if(diff!=0) value.Inlines!.Add(new Avalonia.Controls.Documents.Run(" ("+Signed(diff)+")") {
                     FontSize=14, Foreground=diff>0 ? Brush.Parse("#2B5626") : Wine
                 });
@@ -252,74 +263,133 @@ sealed class AtlasWindow : Window
                 value.TextAlignment=TextAlignment.Center;
                 row.Place(value,++column);
             }
-            var b=Link(row,k.Name,()=>{ Stop(); focus=focus==k.Id ? null:k.Id; Paint(); });
+            var b=Link(row,k.Name,()=>Highlight(k.Id));
             b.HorizontalAlignment=b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             if(focus==k.Id)b.Background=Brush.Parse("#26973C12");
             ToolTip.SetTip(b,"Highlight "+k.Name);
             ledger.Children.Add(b);
             ledger.Children.Add(Rule());
         }
-        ledger.Children.Add(Flourish());
+        var divider=Flourish();
+        divider.Margin=new Thickness(0,3,0,0);
+        ledger.Children.Add(divider);
     }
+
+    internal string? Chosen => chosen;
+    internal int? FocusedKingdom => focus;
+
+    internal void Select(Settlement s)
+    {
+        Stop();
+        focus=null;
+        chosen=s.Code;
+        Chart.Reveal(s);
+        Paint();
+    }
+
+    internal void Highlight(int id)
+    {
+        Stop();
+        focus=focus==id ? null:id;
+        if(focus!=null && (chosen==null || Current.Index[chosen].FactionId!=id))
+            chosen=Current.Locations.Where(s=>s.FactionId==id).OrderByDescending(s=>s.Kind=="Town").FirstOrDefault()?.Code;
+        Paint();
+    }
+
+    static string Short(string? name) => name==null ? "Unknown" :
+        name.StartsWith("Kingdom of ",StringComparison.Ordinal) ? name[11..] : name;
+
+    internal static string Holder(Settlement s) => s.Ownership switch {
+        "Player"=>"You", "Unknown"=>"Unknown", "Unassigned"=>"Unassigned", _=>s.Owner
+    };
 
     void Detail()
     {
-        if(chosen==null || !Current.Index.TryGetValue(chosen,out var s))return;
+        if(focus is int id) {
+            var holdings=Current.Locations.Where(s=>s.FactionId==id).ToArray();
+            var line=Ink.Grid("*,Auto");
+            line.Place(Text($"{Short(holdings.FirstOrDefault()?.Kingdom)}   ·   {Count(holdings.Length,"settlement")}",17,Wine,true));
+            line.Place(Link(Text("Clear",17,Blue,true),"Clear kingdom",()=>Highlight(id)),1);
+            ledger.Children.Add(line);
+        }
+        if(chosen==null || !Current.Index.TryGetValue(chosen,out var s)) {
+            ledger.Children.Add(Text(Current.Locations.Length==0 ? "No settlement information for this save." :
+                "Choose a settlement on the map or use Find.",18));
+            return;
+        }
         var prior=FrameIndex==0 ? null:Path.Sheets[FrameIndex-1].Index.GetValueOrDefault(chosen);
+        if(prior?.Kind!=s.Kind) prior=null;
         var row=Ink.Grid("*,Auto");
-        var title=Heading(s.Name,31);title.Margin=new Thickness(0,0,0,2);
+        var title=Heading(s.Name,28);title.Margin=new Thickness(0);
         row.Place(title);
-        var changes=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ToArray();
-        if(changes.Length>1) {
-            int i=Array.FindIndex(changes,c=>c.Code==chosen);
-            var other=Link(Text(i<0?"Changes ›":$"Change {i+1} of {changes.Length}  ›",17,Blue,true),"Next change",()=>{
-                Stop();focus=null;chosen=changes[(i+1)%changes.Length].Code;Chart.Reveal(Current.Index[chosen]);Paint();
-            });
-            row.Place(other,1);
+        var changes=Current.Changes.OrderByDescending(c=>c.Kind=="Town").ThenByDescending(c=>c.Kind=="Castle").ToArray();
+        int i=Array.FindIndex(changes,c=>c.Code==chosen);
+        if(changes.Length>1 || changes.Length==1 && i<0) {
+            var nav=new StackPanel { Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Spacing=6 };
+            void Step(int direction) => Select(Current.Index[changes[(i<0 ? direction<0 ? changes.Length-1:0 :
+                (i+direction+changes.Length)%changes.Length)].Code]);
+            if(changes.Length>1) nav.Children.Add(Link(Text(" ‹ ",21,Blue,true),"Previous settlement",()=>Step(-1)));
+            nav.Children.Add(Link(Text(i<0?"View changes":$"Change {i+1} of {changes.Length}",16,Blue,true),"Inspect change",()=>Step(1)));
+            nav.Children.Add(Link(Text(" › ",21,Blue,true),"Next settlement",()=>Step(1)));
+            row.Place(nav,1);
         }
         ledger.Children.Add(row);
         string subtitle=s.Kind+(s.BoundName==null?"":$"   ·   Bound to {s.BoundName}");
-        ledger.Children.Add(Text(subtitle,18,Wine,true));
-        void Field(string name,string now,string? old) {
-            var g=Ink.Grid("94,*");
-            g.Margin=new Thickness(0,3,0,2);
+        ledger.Children.Add(Text(subtitle,17,Wine,true,22));
+        void Field(string name,string? now,string? old=null) {
+            var g=Ink.Grid("110,*");
             g.Place(Caps(name,size:16));
-            g.Place(Text(old==null ? now : $"{old}  →  {now}",18,Brown,true),1);
+            string value=now==null ? "Unknown" : old!=null && old!=now ? $"{old}  →  {now}" : now;
+            g.Place(Text(value,17,now==null?Blue:Brown,true,23),1);
             ledger.Children.Add(g);
             ledger.Children.Add(Rule());
         }
-        static string Short(string k) => k.StartsWith("Kingdom of ",StringComparison.Ordinal) ? k[11..] : k;
-        if (prior!=null && s.KingdomChanged(prior))
-            Field("Kingdom",Short(s.Kingdom??"Unknown"),Short(prior.Kingdom??"Unknown"));
-        else Field("Kingdom",s.Kingdom??"Unknown",null);
-        Field("Holder",s.Owner,prior!=null && s.OwnerChanged(prior)?prior.Owner:null);
-        var note=Text(terrain ? "Borders are estimated from the nearest settlement." :
-            "Schematic view. Borders follow the nearest settlement.",16,Blue);
-        note.Margin=new Thickness(0,10,0,0);
-        ledger.Children.Add(note);
-        var guide = new StackPanel { Orientation=Orientation.Horizontal, Spacing=6, Margin=new Thickness(0,12,0,0),
-            HorizontalAlignment=HorizontalAlignment.Center };
-        foreach (var kind in new[]{"Town","Castle","Village","Changed"}) {
-            guide.Children.Add(new Symbol(kind));
-            var text=Text(kind,16,Blue,true);
-            text.Margin=new Thickness(0,0,7,0);
-            guide.Children.Add(text);
+        bool control=prior!=null && s.KingdomChanged(prior);
+        bool transfer=prior!=null && s.OwnerChanged(prior);
+        Field("Kingdom",control?Short(s.Kingdom):s.Kingdom,control ? Short(prior!.Kingdom) : null);
+        Field("Holder",Holder(s),transfer?Holder(prior!):null);
+        if(Path.Synthetic && s.Prosperity==null && s.Garrison==null && s.Status==null) {
+            ledger.Children.Add(Text("This example shows changes of rule and ownership only.",17,Blue));
+            return;
         }
-        ledger.Children.Add(guide);
+        static string? Amount(long? n)=>n.HasValue?Digits(n.Value):null;
+        static string? Prosperity(Settlement? place)=>place?.Prosperity is long n ? $"{place.Wealth} ({Digits(n)})" : null;
+        Field("Prosperity",Prosperity(s),Prosperity(prior));
+        Field(s.Kind=="Village" ? "Defenders" : "Garrison",Amount(s.Garrison),Amount(prior?.Garrison));
+        if(s.Kind!="Village" || s.Prisoners!=null)
+            Field("Prisoners",Amount(s.Prisoners),Amount(prior?.Prisoners));
+        Field("Relation",s.Relation==null ? null : Signed(s.Relation),prior?.Relation==null ? null : Signed(prior.Relation));
+        Field("Status",s.Status,prior?.Status);
     }
 
-    sealed class Symbol : Control
+    Control Legend()
     {
-        readonly string kind;
-        public Symbol(string kind) {
-            this.kind=kind;
-            Width=kind=="Town"?25:kind=="Village"?12:18;
-            Height=30;
+        var key=new StackPanel();
+        key.Children.Add(DoubleRule());
+        var note=Text(terrain ? "Borders are estimated from nearby settlements." :
+            "Terrain unavailable. Borders are estimates.",16,Blue,false,22);
+        note.TextAlignment=TextAlignment.Center;
+        key.Children.Add(note);
+        foreach(var group in new[]{new[]{"Town","Castle","Village"},new[]{"Selected","Kingdom","Holder"}}) {
+            var guide=new StackPanel { Orientation=Orientation.Horizontal,Spacing=6,HorizontalAlignment=HorizontalAlignment.Center };
+            foreach(var kind in group) {
+                guide.Children.Add(new Symbol(kind));
+                var text=Text(kind switch {"Kingdom"=>"New kingdom","Holder"=>"Holder only",_=>kind},16,Blue,true,22);
+                text.Margin=new Thickness(0,0,9,0);
+                guide.Children.Add(text);
+            }
+            key.Children.Add(guide);
         }
+        return key;
+    }
+
+    sealed class Symbol(string kind) : Control
+    {
+        protected override Size MeasureOverride(Size availableSize) => new(kind=="Town"?26:21,kind=="Town"?30:23);
         public override void Render(DrawingContext context)
         {
-            var centre=new Point(Width/2,17);
-            if(kind=="Changed") context.DrawEllipse(null,new Pen(Wine,2),centre,7,7);
+            var centre=new Point(Bounds.Width/2,kind=="Town"?19:Bounds.Height/2);
+            if(kind is "Selected" or "Kingdom" or "Holder") Chart.Ring(context,centre,7,kind);
             else Chart.Mark(context,centre,kind,Blue);
         }
     }

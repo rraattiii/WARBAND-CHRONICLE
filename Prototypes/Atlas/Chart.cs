@@ -71,9 +71,10 @@ sealed class Chart : Control
         pan = Clamp((Vector)target - ((Vector)target-pan)*(Zoom/before));
         InvalidateVisual();
     }
+    public bool Visible(Settlement s) => Relief.Located(s) && new Rect(0,0,Wide,High).Contains(Screen(s));
     public void Reveal(Settlement s)
     {
-        if (Zoom > 1 && Relief.Located(s)) pan = Clamp(pan + (new Point(Wide/2,High/2) - Screen(s)));
+        if (Zoom > 1 && Relief.Located(s) && !Visible(s)) pan = Clamp(pan + (new Point(Wide/2,High/2) - Screen(s)));
     }
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
@@ -87,10 +88,12 @@ sealed class Chart : Control
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        if (start != null && !dragged && Pick(e.GetPosition(this)) is { } s) choose(s);
+        var p=e.GetPosition(this);
+        if (start is Point down && Clicked(down,p,dragged) && Pick(p) is { } s) choose(s);
         start = null;
         e.Pointer.Capture(null);
     }
+    internal static bool Clicked(Point down,Point up,bool dragged) => !dragged && ((Vector)(up-down)).Length<=4;
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) => start = null;
     protected override void OnPointerMoved(PointerEventArgs e)
     {
@@ -119,12 +122,14 @@ sealed class Chart : Control
     public IBrush Pigment(uint colour)
     {
         if (inks.TryGetValue(colour, out var saved)) return saved;
+        if (inks.Count>=128) inks.Clear();
         var c = Relief.Ink(colour);
         return inks[colour] = new SolidColorBrush(Color.FromRgb(c.Red,c.Green,c.Blue));
     }
 
     FormattedText Letters(string text, int size, IBrush ink)
     {
+        if (type.Count>=1024) type.Clear();
         var key = (text,size,ink);
         if (!type.TryGetValue(key,out var letters))
             type[key] = letters = new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,Face,size,ink);
@@ -182,54 +187,89 @@ sealed class Chart : Control
         }
     }
 
+    static readonly Pen ControlRing = new(Wine,2.2);
+    static readonly Pen HolderRing = new(Wine,2.3,new DashStyle([2.5,1.6],0));
+    static readonly Pen ChoiceRing = new(Blue,1.9);
+    static readonly Pen Edge = new(Cream,3.8);
+    static readonly IBrush Tint=Brush.Parse("#65FFF1BC");
+    public static void Ring(DrawingContext dc, Point p, double radius, string key)
+    {
+        dc.DrawEllipse(Tint,Edge,p,radius,radius);
+        dc.DrawEllipse(null,key=="Holder" ? HolderRing : key=="Kingdom" ? ControlRing : ChoiceRing,p,radius,radius);
+        if(key=="Selected") {
+            dc.DrawEllipse(null,new Pen(Blue,1),p,radius+2.5,radius+2.5);
+            dc.DrawEllipse(Blue,Fine,p-new Vector(0,radius+1),2,2);
+        }
+    }
+
+    internal readonly Dictionary<string,Rect> Labels = new();
     public override void Render(DrawingContext dc)
     {
         if (image == null) return;
-        dc.DrawImage(image, new Rect(pan.X,pan.Y,Wide*Zoom,High*Zoom));
-        if (Zoom == 1 && sheet.Locations.All(s => !Relief.Located(s) || ((Vector)(Screen(s)-new Point(81,83))).Length>70)) Compass(dc);
-        var visible = sheet.Locations.Where(Relief.Located).Where(s => new Rect(0,0,Wide,High).Contains(Screen(s)))
-            .OrderBy(s => s.Kind == "Town" ? 2 : s.Kind == "Castle" ? 1 : 0).ToArray();
-        var avoid = new List<Rect>();
-        foreach (var s in visible) {
-            var p = Screen(s);
-            bool chosen = selected == s.Code, hot = s.Code == hover;
-            bool change = sheet.Changes.Any(t => t.Code == s.Code);
-            using var alpha = dc.PushOpacity(focus != null && s.FactionId != focus && !hot ? .26 : 1);
-            if (change || hot || chosen) {
-                double radius = s.Kind == "Town" ? 18 : s.Kind == "Castle" ? 11 : 7;
-                dc.DrawEllipse(Brush.Parse("#75FFF1BC"),new Pen(Cream,3),p,radius,radius);
-                dc.DrawEllipse(null,new Pen(change ? Wine : Blue,1.8),p,radius,radius);
-                if (chosen) dc.DrawEllipse(null,new Pen(Blue,1.4),p,radius+3,radius+3);
-            }
+        dc.DrawImage(image,new Rect(pan.X,pan.Y,Wide*Zoom,High*Zoom));
+        var visible=sheet.Locations.Where(Visible).OrderBy(s=>s.Code,StringComparer.Ordinal).ToArray();
+        var changes=sheet.Changes.ToDictionary(t=>t.Code);
+        var avoid=new List<Rect>();
+        if(Zoom==1 && visible.All(s=>((Vector)(Screen(s)-new Point(81,83))).Length>70)) {
+            Compass(dc);
+            avoid.Add(new Rect(15,15,132,132));
+        }
+        foreach (var s in visible.OrderBy(s=>s.Code==selected ? 3 : s.Kind=="Town" ? 2 : s.Kind=="Castle" ? 1 : 0)) {
+            var p=Screen(s);
+            bool chosen=selected==s.Code, hot=hover==s.Code;
+            var change=changes.GetValueOrDefault(s.Code);
+            using var alpha=dc.PushOpacity(focus!=null && s.FactionId!=focus && !hot && !chosen ? .49 : 1);
+            double radius=s.Kind=="Town" ? 18 : s.Kind=="Castle" ? 11 : 7;
+            if(chosen) Ring(dc,p,radius+(change==null ? 0 : 4),"Selected");
+            else if(hot) dc.DrawEllipse(Tint,ChoiceRing,p,radius+2,radius+2);
+            else if(focus!=null && s.FactionId==focus) dc.DrawEllipse(Cream,Fine,p,radius-1,radius-1);
+            if(change!=null) Ring(dc,p,radius,change.Kingdom!=null ? "Kingdom" : "Holder");
             Mark(dc,p,s.Kind,Pigment(sheet.Kingdoms.FirstOrDefault(k=>k.Id==s.FactionId)?.Colour ?? 0xff98785d));
-            double r = s.Kind == "Town" ? 11 : s.Kind == "Castle" ? 6 : 3;
-            avoid.Add(new Rect(p.X-r,p.Y-r,2*r,2*r));
+            double r=chosen ? radius+6 : change!=null ? radius+2 : s.Kind=="Town" ? 13 : s.Kind=="Castle" ? 8 : 4;
+            double top=s.Kind=="Town" ? Math.Max(19,r) : r;
+            avoid.Add(new Rect(p.X-r,p.Y-top,2*r,top+r));
         }
 
-        var used = new List<Rect>();
-        foreach (var s in visible.Reverse().Where(s => s.Code==hover || s.Code==selected || s.Kind=="Town" ||
-            Zoom>=2 && (s.Kind=="Castle" || Zoom>=3.4)).OrderByDescending(s => s.Code==hover).ThenByDescending(s=>s.Code==selected)) {
-            var p = Screen(s);
-            bool main = s.Code==hover || s.Code==selected;
-            var size = main ? 19 : s.Kind=="Town" ? 17 : 15;
-            var label = Letters(s.Name,size,main ? Wine : Outline);
-            var glow = Letters(s.Name,size,Cream);
-            var w = label.Width;
-            double h = size+1, gap = main ? 21 : 13;
-            var candidates = new[] {new Point(p.X-w/2,p.Y+gap-2), new Point(p.X+gap,p.Y-h/2),
-                new Point(p.X-w-gap,p.Y-h/2),new Point(p.X-w/2,p.Y-gap-h-6),
-                new Point(p.X-w-7,p.Y+gap-3),new Point(p.X+6,p.Y+gap-3)};
-            var boxes = candidates.Select(q=>new Rect(q.X,q.Y,w,h))
-                .Where(r=>r.Left>3 && r.Right<Wide-3 && r.Top>3 && r.Bottom<High-3 && !used.Any(u=>u.Intersects(r)))
-                .OrderBy(r=>avoid.Count(a=>a.Intersects(r))).ToArray();
-            if (boxes.Length==0) continue;
-            var box=boxes[0];
-            used.Add(box.Inflate(1));
-            var origin = box.Position - new Vector(0,(label.Height-h)/2);
-            using var alpha = dc.PushOpacity(focus != null && s.FactionId != focus && !main ? .4 : 1);
+        Labels.Clear();
+        int Rank(Settlement s) => s.Code==selected ? 0 : s.Code==hover ? 1 : changes.ContainsKey(s.Code) ? 2 :
+            s.Kind=="Town" ? 3 : s.Kind=="Castle" ? 4 : 5;
+        foreach(var s in visible.Where(s=>Rank(s)<=3 || Zoom>=2 && (s.Kind=="Castle" || Zoom>=3.4))
+            .OrderBy(Rank).ThenBy(s=>s.Kind=="Town"?0:s.Kind=="Castle"?1:2)) {
+            var p=Screen(s);
+            bool main=s.Code==selected || s.Code==hover;
+            int size=main ? 19 : s.Kind=="Town" ? 17 : 15;
+            var label=Letters(s.Name,size,main ? Wine : Outline);
+            var glow=Letters(s.Name,size,Cream);
+            double w=label.Width,h=size+2;
+            double gap=(s.Kind=="Town"?14:s.Kind=="Castle"?9:6)+(main ? 11 : changes.ContainsKey(s.Code)?6:0);
+            double above=p.Y-gap-h-(s.Kind=="Town"?6:0);
+            Point[] candidates=[new(p.X-w/2,p.Y+gap),new(p.X+gap,p.Y-h/2),new(p.X-w-gap,p.Y-h/2),
+                new(p.X-w/2,above),new(p.X-w-7,p.Y+gap),new(p.X+6,p.Y+gap),new(p.X-w-7,above),new(p.X+6,above)];
+            Rect? found=null;
+            foreach(var q in candidates) {
+                var r=new Rect(q.X,q.Y,w,h).Inflate(1.5);
+                if(r.Left<4 || r.Right>Wide-4 || r.Top<4 || r.Bottom>High-4 ||
+                    Labels.Values.Any(u=>u.Intersects(r)) || avoid.Any(a=>a.Intersects(r))) continue;
+                found=r;break;
+            }
+            if(found==null && selected==s.Code) {
+                // A crowded edge still gets a label. Use the nearest clear line.
+                double left=Math.Clamp(p.X-w/2,6,Math.Max(6,Wide-w-6));
+                for(int d=0;d<High && found==null;d+=5) foreach(int sign in new[]{1,-1}) {
+                    double top=sign>0?p.Y+gap+d:above-d;
+                    var r=new Rect(left,top,w,h).Inflate(1.5);
+                    if(r.Top<4 || r.Bottom>High-4 || avoid.Any(a=>a.Intersects(r)))continue;
+                    found=r;break;
+                }
+                found??=new Rect(left,Math.Clamp(p.Y+gap,6,High-h-6),w,h);
+            }
+            if(found is not Rect box) continue;
+            Labels[s.Code]=box;
+            var origin=box.Center-new Vector(w/2,label.Height/2);
+            using var alpha=dc.PushOpacity(focus!=null && s.FactionId!=focus && !main ? .65 : 1);
             for(int i=0;i<8;i++) dc.DrawText(glow,origin+new Vector(Math.Cos(i*Math.PI/4)*1.4,Math.Sin(i*Math.PI/4)*1.4));
             dc.DrawText(label,origin);
         }
-        dc.DrawRectangle(null, Fine, new Rect(1,1,Wide-2,High-2));
+        dc.DrawRectangle(null,Fine,new Rect(1,1,Wide-2,High-2));
     }
 }
