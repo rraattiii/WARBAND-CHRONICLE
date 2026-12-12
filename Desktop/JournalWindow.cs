@@ -28,7 +28,7 @@ sealed partial class JournalWindow : Window
     readonly List<Button> buttons = [];
     readonly List<Button> sections = [];
     Journal? journal;
-    NobilityPage? nobility;
+    RealmPage? realm;
     int index, tab, section;
     double titleSize = 46;
 
@@ -53,7 +53,7 @@ sealed partial class JournalWindow : Window
         pages.Place(right, 1);
         frame.Place(BookCover(pages), row: 1);
         footer.Children.Add(MetalKey("Import Save", Import));
-        foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Nobility", "Quests" }) {
+        foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Realm", "Quests" }) {
             int number = sections.Count;
             var button = MetalKey(name, () => { tab = number; section = 0; RenderPage(); });
             nav.Children.Add(button);
@@ -72,7 +72,7 @@ sealed partial class JournalWindow : Window
         steps.Place(later, 2);
         right.Place(article);
         article.SizeChanged += (_, e) => {
-            if (tab == 4) nobility?.FitDirectory(e.NewSize.Height);
+            if (tab == 4) realm?.FitDirectory(e.NewSize.Height);
         };
         right.Place(turnPage, row: 1);
         Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
@@ -225,7 +225,7 @@ sealed partial class JournalWindow : Window
         var result = await new ImportWindow(profile, journal).ShowDialog<ImportResult?>(this);
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
-        else if (result.CharacterUpdated == true || result.NoblesUpdated == true) {
+        else if (result.CharacterUpdated == true || result.NoblesUpdated == true || result.RealmUpdated == true) {
             if (journal.Label == result.Campaign && journal.Entries.Length > 0)
                 await Load(journal.Label, journal.Entries[^1].Info.Id, index);
             await Dialogs.Message(this, "Details restored",
@@ -237,7 +237,7 @@ sealed partial class JournalWindow : Window
     void ShowJournal(int? position = null)
     {
         if (journal == null) return;
-        nobility = null;
+        realm = null;
         left.Children.Clear();
         var list = new StackPanel();
         buttons.Clear();
@@ -365,10 +365,10 @@ sealed partial class JournalWindow : Window
         for (int i = 0; i < sections.Count; i++)
             sections[i].Classes.Set("selected", i == tab);
         if (tab == 4) {
-            nobility ??= new NobilityPage(this, profile, article.ScrollToHome);
-            nobility.FitDirectory(article.Bounds.Height);
-            article.Content = nobility.Body;
-            nobility.Show(journal.Entries[index].Info);
+            realm ??= new RealmPage(this, profile, article.ScrollToHome);
+            realm.FitDirectory(article.Bounds.Height);
+            article.Content = realm.Body;
+            realm.Show(journal.Entries, index);
         } else {
             article.Content = Pages.Render(journal.Entries, index, tab, titleSize, section,
                 choice => { section = choice; RenderPage(); });

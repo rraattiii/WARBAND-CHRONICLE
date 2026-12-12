@@ -1,0 +1,222 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using static WarbandChronicle.Ink;
+
+namespace WarbandChronicle;
+
+sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
+{
+    readonly NobilityPage nobles = new(owner, profile, scrollHome);
+    Entry[] entries = [];
+    int index, section, view, request;
+    int? selected, filter;
+    (int A, int B)? inspected;
+    RealmState? realm;
+    SnapshotInfo Current => entries[index].Info;
+    public StackPanel Body { get; } = new();
+    public Task Ready { get; private set; } = Task.CompletedTask;
+    public void FitDirectory(double height) => nobles.FitDirectory(height - 38);
+
+    public void Show(Entry[] path, int position)
+    {
+        if (entries == path && index == position) return;
+        entries = path;
+        index = position;
+        realm = null;
+        Open(section);
+    }
+
+    void Open(int tab, int? faction = null)
+    {
+        section = tab;
+        int version = ++request;
+        Header();
+        if (section == 2) {
+            Body.Children.Add(nobles.Body);
+            if (faction.HasValue) nobles.ShowFaction(Current, faction.Value);
+            else nobles.Show(Current);
+            Ready = nobles.Ready;
+        } else if (realm != null || entries[index].Save.Politics == null) {
+            Draw();
+            Ready = Task.CompletedTask;
+        } else Ready = Load(Current.Id, version);
+    }
+
+    async Task Load(long id, int version)
+    {
+        Body.Children.Add(Text("Opening the register…"));
+        try {
+            var state = await Task.Run(() => {
+                using var store = new HistoryStore(profile);
+                return store.GetRealm(id);
+            });
+            if (version != request) return;
+            realm = state;
+            Draw();
+        } catch (Exception e) {
+            if (version != request) return;
+            Header();
+            Body.Children.Add(Text(e.Message, 18, Wine));
+            Body.Children.Add(Link(Text("Retry", 19, Blue, true), "Retry", () => Open(section)));
+        }
+    }
+
+    void Header()
+    {
+        Body.Children.Clear();
+        scrollHome();
+        var header = Grid("Auto,*");
+        header.Margin = new Thickness(0, 0, 0, 6);
+        header.Place(Sections(["Kingdoms", "Diplomacy", "Nobility"], section, n => Open(n)));
+        if (section != 2) {
+            var stamp = Caps($"{Entry.Date(Current)}   ✦   {Current.CampaignTime}", size: 17);
+            stamp.TextAlignment = TextAlignment.Right;
+            header.Place(stamp, 1);
+        }
+        Body.Children.Add(header);
+        Body.Children.Add(DoubleRule());
+    }
+
+    void Title(string text, Control? action = null)
+    {
+        var line = Grid("*,Auto");
+        var title = Heading(text, 39);
+        title.Margin = new Thickness(0, 6, 0, 8);
+        line.Place(title);
+        if (action != null) line.Place(action, 1);
+        Body.Children.Add(line);
+    }
+
+    void Draw()
+    {
+        Header();
+        if (realm == null) {
+            if (section == 1 && view == 2) Diplomacy();
+            else {
+                Title(section == 0 ? "Kingdoms" : "Diplomacy");
+                Body.Children.Add(Text("No kingdom records for this save. Use Import Save to restore details from the matching original."));
+                if (section == 1)
+                    Body.Children.Add(Link(Text("Read earlier history ›", 19, Blue, true), "History", () => View(2)));
+            }
+            return;
+        }
+        if (section == 1) Diplomacy();
+        else if (realm.Directory.FirstOrDefault(k => k.Id == selected) is { } k) Details(k);
+        else Directory();
+    }
+
+    static TextBlock Cell(string label, IBrush ink, bool bold = false, bool center = false, int size = 18)
+    {
+        var t = Text(label, size, ink, bold, 24);
+        if (center) t.TextAlignment = TextAlignment.Center;
+        t.FontFeatures = Figures;
+        return t;
+    }
+
+    static Button Row(Control cells, string label, Action click, int padding = 6)
+    {
+        var row = Link(cells, label, click);
+        row.HorizontalAlignment = row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        row.Padding = new Thickness(0, padding);
+        row.Classes.Add("choice");
+        return row;
+    }
+
+    static Grid Banner(Kingdom k, string label)
+    {
+        var banner = Grid("25,*");
+        // A plain shield-shaped colour swatch drawn entirely from the saved tint.
+        banner.Place(new Avalonia.Controls.Shapes.Polygon {
+            Points = [new(1,1), new(17,1), new(16,13), new(13,17), new(9,20), new(5,17), new(2,13)],
+            Stroke = Brown, StrokeThickness = 1.2, Fill = new SolidColorBrush(Color.FromUInt32(k.Colour)),
+            Width = 19, Height = 22, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left, Opacity = .84
+        });
+        banner.Place(Cell(label, Blue, true), 1);
+        return banner;
+    }
+
+    void Directory()
+    {
+        var state = realm!;
+        var kingdoms = state.Directory.ToArray();
+        Title("Kingdoms", Text($"{kingdoms.Count(k => k.Active == true)} active    ·    {state.ActivePairs.Count(p => p.Status == "War")} wars", 19, Blue, true));
+        if (kingdoms.Length == 0) {
+            Body.Children.Add(Text("No supported kingdom records in this save."));
+            return;
+        }
+        const string widths = "39*,27*,11*,9*,14*";
+        var headings = Grid(widths);
+        string[] names = ["Kingdom", "Ruler", "Nobles", "Wars", "Status"];
+        for (int i = 0; i < names.Length; i++) {
+            var t = Caps(names[i], size: 17);
+            if (i > 1) t.TextAlignment = TextAlignment.Center;
+            headings.Place(t, i);
+        }
+        Body.Children.Add(headings);
+        Body.Children.Add(DoubleRule());
+        foreach (var k in kingdoms) {
+            var cells = Grid(widths);
+            cells.Place(Banner(k, k.Name));
+            cells.Place(Cell(state.Office(k, k.Leader) ?? "—", Brown), 1);
+            cells.Place(Cell(state.ActiveCount(k.Id).ToString(), Brown, center: true), 2);
+            var pairs = state.ActivePairs.Where(p => p.Includes(k.Id)).ToArray();
+            int wars = pairs.Count(p => p.Status == "War");
+            string count = k.Active != true ? "—" : wars + (pairs.Any(p => p.Status == "Unknown") ? "?" : "");
+            cells.Place(Cell(count, wars > 0 ? Wine : Brown, wars > 0, true), 3);
+            cells.Place(Cell(k.Status, Brown, center: true, size: 17), 4);
+            var row = Row(cells, k.Name, () => { selected = k.Id; Draw(); }, 7);
+            ToolTip.SetTip(row, $"Open {k.Name}   ·   {k.Code}   ·   #{k.Id}");
+            Body.Children.Add(row);
+            Body.Children.Add(Rule());
+        }
+        var note = Text($"Your allegiance   ·   {state.Affiliation ?? "Unknown"}", 18, Blue, true);
+        note.Margin = new Thickness(0, 9, 0, 0);
+        Body.Children.Add(note);
+        Body.Children.Add(Text("Choose a kingdom to read its record and meet its nobles.", 17));
+    }
+
+    void Details(Kingdom k)
+    {
+        var state = realm!;
+        Title(k.Name, Link(Text("‹ Kingdoms", 19, Blue, true), "Back to kingdoms", () => { selected = null; Draw(); }));
+        var intro = Grid("*,Auto");
+        intro.Place(Banner(k, state.PlayerRules(k) ? "Your kingdom" : k.Status));
+        int count = state.ActiveCount(k.Id);
+        string roll = $"{count} active nobles";
+        intro.Place(state.Members.Any(m => m.FactionId == k.Id)
+            ? Link(Text(roll + "    ·    View register ›", 19, Blue, true), "View register", () => Open(2, k.Id))
+            : Text(roll, 19), 1);
+        Body.Children.Add(intro);
+        Body.Children.Add(DoubleRule());
+
+        void Line(string label, string value, IBrush? color = null)
+        {
+            var line = Grid("30*,70*");
+            line.Margin = new Thickness(0, 4);
+            line.Place(Caps(label, size: 17));
+            line.Place(Cell(value, color ?? Brown, true), 1);
+            Body.Children.Add(line);
+            Body.Children.Add(Rule());
+        }
+        Line("Ruler", state.Office(k, k.Leader) ?? "Unknown");
+        Line("Marshal", state.Office(k, k.Marshal) ?? "Unknown");
+        if (k.Active == true) {
+            var pairs = state.ActivePairs.Where(p => p.Includes(k.Id)).ToArray();
+            string Names(string status) => string.Join(", ", pairs.Where(p => p.Status == status)
+                .Select(p => state.Find(p.Other(k.Id))!.Name).DefaultIfEmpty("None recorded"));
+            Line("At war with", Names("War"), Wine);
+            Line("Truces", Names("Truce"));
+            if (pairs.Any(p => p.Status == "Unknown")) Line("Uncertain", Names("Unknown"));
+        }
+        Line("Your allegiance", state.Affiliation ?? "Unknown");
+        if (!k.IsSupporters && state.Kingdoms.FirstOrDefault(s => s.IsSupporters) is { } supporters &&
+            state.Pair(k.Id, supporters.Id) is { } pair) {
+            Line("Player relation", $"To you   {Raw(pair.From(k.Id))}      ·      From you   {Raw(pair.From(supporters.Id))}");
+        }
+        Body.Children.Add(Caps("Changes on this timeline", size: 18));
+        Ledger(k.Id, compact: true);
+    }
+}

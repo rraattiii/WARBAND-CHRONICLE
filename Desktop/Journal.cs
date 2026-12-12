@@ -83,6 +83,7 @@ sealed class Entry(Snapshot save, Snapshot? parent)
             if (Info.Level != Parent.Info.Level) return "A change of level";
             if (Quests.Length > 0) return "Quest progress";
             if (Info.Gold != Parent.Info.Gold) return "The treasury";
+            if (Save.Politics is { Length: > 0 }) return "News of the realm";
             return "Campaign record";
         }
     }
@@ -115,6 +116,11 @@ sealed class Entry(Snapshot save, Snapshot? parent)
             lines.Add($"Weekly wages {(wages < 0 ? "fell" : "rose")} to {Coins(Info.WeeklyWages)}.");
         if (Info.Experience != before.Experience)
             lines.Add($"Experience changed from {before.Experience} to {Info.Experience} XP.");
+        if (Save.Politics is { Length: > 0 } changes) {
+            lines.Add(changes[0].Text);
+            if (changes.Length > 1)
+                lines.Add($"See Realm for {changes.Length - 1} further political {(changes.Length == 2 ? "change" : "changes")}.");
+        }
         return lines.Count == 0 ? $"The company was recorded again at {Info.CampaignTime}." : string.Join(" ", lines);
     }
 }

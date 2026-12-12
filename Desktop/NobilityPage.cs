@@ -27,11 +27,27 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
     public void FitDirectory(double height)
     {
         // Allow for the title, filters, header and page turn controls.
-        int capacity = Math.Clamp((int)((height - 200) / 36), PageSize, 30);
+        int capacity = Math.Clamp((int)((height - 200) / 36), 5, 30);
         if (capacity == directorySize) return;
         page = page * directorySize / capacity;
         directorySize = capacity;
         if (list.Parent != null) DrawRows();
+    }
+
+    public void ShowFaction(SnapshotInfo info, int id)
+    {
+        filter.Search = "";
+        filter.Group = RegisterFilter.Options[0];
+        filter.Faction = id;
+        page = 0;
+        overview = false;
+        selected = null;
+        if (snapshot?.Id == info.Id && Ready.IsCompletedSuccessfully && register?.SnapshotId == info.Id)
+            Draw();
+        else {
+            snapshot = info;
+            Ready = Load(info, ++request);
+        }
     }
 
     public void Show(SnapshotInfo info)
