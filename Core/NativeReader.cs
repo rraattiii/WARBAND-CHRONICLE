@@ -21,11 +21,11 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         reader.Skip(6 * 4 + 8 + 4 * 4); // Reserved fields and rest settings.
         for (int i = 0; i < 9; i++)
             SkipText(); // Troop class names.
-        var (honour, rule) = ReadReputation();
+        var (honour, rule, membership) = ReadGlobals();
         reader.Skip((long)TableCount("triggers") * 28);
         reader.Skip((long)TableCount("simple_triggers") * 8);
         var questStates = ReadQuests(quests);
-        SkipWorldTables();
+        ReadWorldTables();
         var (partyName, stacks, morale) = ReadParties(troops, player);
         SkipStackDetails(stacks, troops);
         SkipMapEvents();
@@ -42,7 +42,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         return new NativeState(campaignDate, campaignTime, partyName == player,
             hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
             hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
-            stacks, questStates, hero.Character, nobles);
+            stacks, questStates, hero.Character, nobles, Realm(player, membership));
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -153,7 +153,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         return quests;
     }
 
-    private void SkipWorldTables()
+    private void ReadWorldTables()
     {
         int pages = TableCount("info_pages");
         for (int i = 0; i < pages; i++)
@@ -162,7 +162,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         for (int i = 0; i < scenes; i++)
             SkipSlots();
         int factionCount = TableCount("factions");
-        for (int i = 0; i < factionCount; i++) ReadFaction(factionCount);
+        foreach (var code in FactionCodes(factionCount)) ReadFaction(code, factionCount);
         reader.SkipArray("map track", 24);
         int templates = TableCount("party_templates");
         for (int i = 0; i < templates; i++) {
@@ -258,7 +258,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         }
     }
 
-    private (long? Honour, long? RightToRule) ReadReputation()
+    private (long? Honour, long? RightToRule, long? Membership) ReadGlobals()
     {
         // Native allocates more global slots than there are names in variables.txt.
         int count = reader.Count("global variable", 8);
@@ -272,7 +272,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             reader.BaseStream.Position = start + index * 8L;
             return reader.ReadInt64();
         }
-        var values = (Value("player_honor"), Value("player_right_to_rule"));
+        var values = (Value("player_honor"), Value("player_right_to_rule"), Value("players_kingdom"));
         reader.BaseStream.Position = start + count * 8L;
         return values;
     }

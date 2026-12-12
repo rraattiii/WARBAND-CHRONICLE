@@ -1,6 +1,5 @@
 sealed partial class NativeReader
 {
-    sealed record Faction(string Name, long? Leader, long? State);
     readonly List<Faction> factions = [];
     readonly List<Noble> nobles = [];
     readonly Dictionary<long, string> centers = [];
@@ -29,15 +28,6 @@ sealed partial class NativeReader
     }
 
     static long? Slot(long[] values, int i) => i < values.Length ? values[i] : null;
-
-    void ReadFaction(int count)
-    {
-        var slots = ReadSlots(22);
-        reader.Skip(count * 4L); // Faction diplomacy is independent of personal relationships.
-        factions.Add(new(reader.Text(), Slot(slots, 11), Slot(slots, 21)));
-        reader.Skip(1 + 4 + 4);
-        ReadNotes();
-    }
 
     // Party references in troop slots use the runtime ID, not the raw array index.
     void PartyMember(int party, string name, int troop, bool captive, bool first)
