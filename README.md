@@ -16,7 +16,9 @@ $app = '.\Desktop\bin\Release\net10.0\win-x64\WarbandChronicle.exe'
 The desktop and CLI share the same local database, parser and history rules. The default profile opens `history.db`. The desktop starts at the newest entry on a single timeline. When a choice is needed, select a campaign or timeline. Click **Native campaign ▾** or the character name on the left page to change campaigns. With multiple branches, **Choose timeline** shows the endpoints with dates, party sizes and balances. Use the bottom buttons to switch pages without changing saves.
 
 - **Chronicle** compares each save with its recorded parent. Use the entries on the left, the earlier and later buttons or the left and right arrow keys to navigate.
+- **Character** shows the character sheet, skills grouped by attribute, proficiencies and progression through the selected save. Changes compare adjacent entries with data for the same field.
 - **Army** shows the selected party, wages and prisoners. Health is displayed in hit points.
+- **Treasury** compares balances and weekly wages, plots one point per save and lists dated changes under **History**. Only the selected save and its ancestors count. The first balance is the baseline. Positive and negative totals sum signed differences between saves. They cannot identify transactions. Estimated weeks cover current wages alone and are unavailable at zero wages.
 - **Quests** lists active and recorded outcomes. A previous objective is identified when recovered from an earlier save on this timeline.
 - **Import save** opens the local save and Native folder pickers. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
 
@@ -59,6 +61,7 @@ dotnet $cli snapshots Journey
 # Run after saving later progress in the same slot.
 $next = dotnet $cli import $slot --native $native --campaign Journey --after $first.snapshotId | ConvertFrom-Json
 dotnet $cli summary Journey
+dotnet $cli summary Journey --tip $first.snapshotId
 dotnet $cli compare $first.snapshotId $next.snapshotId
 dotnet $cli history Journey
 dotnet $cli history Journey --tip $next.snapshotId
@@ -78,11 +81,21 @@ Numeric changes include both endpoints and the signed delta. `observed` covers s
 
 The default database is `%LOCALAPPDATA%\Warband Chronicle\history.db` on Windows. Place `--db trial` before any history command for a separate `history-trial.db` in the same folder. Use the same profile for every command in that session. Database files and CLI output contain personal data. Keep them private.
 
-SQLite schema version 1 uses `PRAGMA user_version`. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign. A flat JSON file would require additional locking and recovery. An append-only JSON Lines file would need a scan or separate index for duplicate and parent checks.
+SQLite tracks the schema in `PRAGMA user_version`. Opening a version 1 profile upgrades it to version 2 in one transaction, adding a nullable `character_json` column. Existing snapshots retain all their previous data. Earlier releases cannot open a version 2 profile. Keep a separate backup before upgrading. Each import validates the full save before a [SQLite transaction](https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/transactions) stores the campaign and snapshot together. The database enforces a unique hash per campaign.
+
+For older entries choose **Import Save** and **Restore missing details for an exact match only** in the existing campaign. The CLI equivalent is shown below. Both require the original bytes and refuse an unmatched hash. A normal duplicate import can also fill missing details. Neither path replaces known values, changes the timestamp or moves a snapshot. Without an original, missing details stay unknown. `summary` includes the available character record, XP progress and treasury. `history` and `compare` report character changes in `observed.character`.
+
+```powershell
+dotnet $cli reprocess $slot --native $native --campaign Journey
+```
 
 Scalar fields, SHA-256 and the UTC import time are stored alongside compact JSON arrays of stacks and quest records. The save bytes, path and game log are excluded. Imports are manual. Keep saves, databases, personal paths and private exports out of Git. The synthetic tests use a disposable database profile and temporary fixtures.
 
 ## Native field interpretation
+
+- The player troop stores four attributes, three unspent point pools, seven floating-point proficiencies and packed four-bit skill levels. Native's `skills.txt` identifies 24 usable skills and their governing attributes. The seventh proficiency slot is unused in Native. The display rounds proficiencies to three decimals. Stored values retain the original precision.
+- Renown comes from player troop slot 7. Honour and right to rule come from global indices named in `variables.txt`, cross-checked against Native's reputation scripts. Missing definitions leave the corresponding values unavailable. These fields have structural and synthetic checks. Nonzero standing and unspent points still need an in-game cross-check.
+- Next-level XP is provisional. Chronicle uses cumulative thresholds shared by [Module Troops](https://earendil_ardamire.gitlab.io/modding-guide/Subpages/Documentation_Module_System/Module_Troops.html) and the [Warband XP table](https://raiderking.com/mount-and-blade-warband-what-is-the-max-level-answered/). The bar measures progress within the current level. Disputed level 33 and unsupported thresholds beyond 62 are omitted. Without a lower boundary the bar is hidden. Without an upper boundary no remaining XP is reported.
 
 - `campaignTime` uses the game clock modulo one day and displays whole minutes. The raw hour counter can exceed 23.
 - `health` is the hero's saved hit points. `maxHealth` uses the [Native health formula](https://steamsolo.com/guide/warband-native-1-174-character-creation-attributes-skills-and-progression-mount-blade-warband/) of 35 plus Strength plus twice Ironflesh. `healthPercent` uses both values. The stack's `rawWounded` count is separate.
