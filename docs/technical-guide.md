@@ -49,6 +49,26 @@ The default header uses the project crest and a serif wordmark. For a private pr
 
 The override applies to all local desktop profiles. Keep it, screenshots and private reference files outside the project. The distribution contains no game logo.
 
+## Atlas of Calradia
+
+Open **Realm → Atlas** or choose **View on Atlas** from a settlement. The desktop accepts `--atlas` after the optional `--db PROFILE` to start on the map when a timeline is selected. The map and book share a window. **Back to book** returns to the current record. **Settlement details** opens the settlement page. A linked holder opens the noble profile for that save.
+
+| Control | Effect |
+| --- | --- |
+| Find or Ctrl+F | Search displayed names. Use the arrow keys, Page Up, Page Down and Enter. Escape closes Find, then returns to the book. |
+| Wheel, +, −, drag, Reset view | Zoom for more castle and village names, pan or restore the overview. |
+| Kingdom row | Highlight a kingdom’s holdings. Choose it again or select **Clear** to remove the highlight. |
+| Left, Right, Home, End | Step by one save or go to the first or last record. Drag to seek. Hover for the date, time and position. |
+| Space or Play | Play, pause or replay. The speed button cycles through 1×, 2×, 4× and 0.5×. |
+| All changes, Kingdom, Holder, Hide changes | Show both categories, select a category or hide the indicators. A transfer in both categories qualifies for either filter. Hide retains the full navigation list. |
+| Previous change, Next change, Changes only | Jump between matching records or skip unchanged saves during playback. Arrows beside a settlement browse changes within the same record. |
+
+The map follows the journal’s selected ancestry. Frames are spaced by record number. Transfers are differences between adjacent saves. They cannot establish an exact event date, intermediate events or causes. Unknown ownership is distinct from an unassigned fief. A renamed faction keeps its identity. **My Fiefs** counts direct holdings separately from territory controlled by the player's kingdom.
+
+Supported import requires **Warband Native 1.174** with module field 0. Other versions and mods are unsupported. The optional terrain mesh comes from a locally detected Native installation. Without a readable `map.txt` the Atlas uses a schematic background. No terrain files are bundled. Water is excluded from territorial shading when the mesh is present. Borders estimate influence from nearby settlements. Exact boundaries are unavailable.
+
+The window loads the selected path’s settlement and kingdom registers on a worker thread. It reuses the journal’s stored observations without parsing saves again or loading garrison rolls. A missing register interrupts comparisons. The active timeline retains terrain, static relief and up to six political images. Journal replacement or shutdown releases the cache. See the [Atlas review harness](../Prototypes/Atlas/README.md) for isolated regression tests.
+
 ## Build and inspect a Native save
 
 Run `dotnet build` with the .NET 10 SDK. The first restore obtains Microsoft.Data.Sqlite and its SQLite runtime. The CLI runs offline. Run `python smoke.py` for synthetic regression tests.

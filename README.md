@@ -22,9 +22,16 @@ Import a save after each session to build a journal of your travels through Calr
 - **Nobility** — Find out which lords like or dislike you and how their opinions change.
 - **Diplomacy** — Follow wars, truces and peace between kingdoms.
 - **Settlements** — Look up towns, castles and villages, see who holds them and follow your own fiefs.
+- **Atlas of Calradia** — Watch the borders shift as you move between recorded saves.
 - **Quests** — Check current objectives and revisit completed quests.
 
-Open **Realm** for **Kingdoms**, **Diplomacy**, **Nobility** and **Settlements**.
+## Atlas of Calradia
+
+Open **Realm → Atlas** to unfold the map at the selected journal entry. Choose a settlement to see its kingdom and its holder. **Play** steps through the saves on your chosen timeline. **Back to book** returns you to the same record.
+
+[![Fictional campaign showing seven settlements changing kingdoms in the Atlas of Calradia](docs/screenshots/atlas.png)](docs/screenshots/atlas.png)
+
+*This preview uses fictional settlements, terrain and campaign records.* In your campaign, Chronicle estimates borders from nearby settlements. Each save tells you who held a place at that moment. The map cannot show when or how it changed hands between saves.
 
 ## How to use
 
