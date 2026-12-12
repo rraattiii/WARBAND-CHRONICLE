@@ -9,6 +9,7 @@ const string usage = """
     Chronicle [--db PROFILE] campaigns
     Chronicle [--db PROFILE] snapshots LABEL
     Chronicle [--db PROFILE] summary LABEL [--tip ID]
+    Chronicle [--db PROFILE] realm LABEL [--tip ID]
     Chronicle [--db PROFILE] nobility LABEL [--tip ID] [--troop ID]
     Chronicle [--db PROFILE] history LABEL [--tip ID]
     Chronicle [--db PROFILE] compare FROM_ID TO_ID
@@ -20,7 +21,7 @@ try {
         return 0;
     }
     object result;
-    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare" or "nobility")]) {
+    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare" or "nobility" or "realm")]) {
         result = SaveParser.Read(args[0], args.ElementAtOrDefault(2));
     } else {
         string? profile = null;
@@ -63,12 +64,17 @@ try {
                 } else if (options.Length == 0) result = register;
                 else throw new ArgumentException(usage);
                 break;
-            case ["summary" or "history", var group, .. var selection]:
+            case ["summary" or "history" or "realm", var group, .. var selection]:
                 long? tip = selection switch {
                     [] => null,
                     ["--tip", var id] => SnapshotId(id),
                     _ => throw new ArgumentException(usage)
                 };
+                if (args[0] == "realm") {
+                    long snapshotId = CampaignHistory.Lineage(store.Snapshots(group), tip)[^1];
+                    result = new { snapshotId, current = store.GetRealm(snapshotId), history = store.PoliticalHistory(snapshotId) };
+                    break;
+                }
                 result = args[0] == "summary" ? history.Summary(group, tip) : history.History(group, tip);
                 break;
             case ["compare", var from, var to]:

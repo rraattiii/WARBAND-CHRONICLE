@@ -84,27 +84,28 @@ with tempfile.TemporaryDirectory() as folder:
         return slot_bytes(22, {11: leader, 21: 0}) + bytes(8) + string(name) + bytes(9) + notes
 
     # Nine elapsed days cross the March/April boundary in the Native calendar.
-    def before_parties(level=7, ticks=23375000, changes=None, honour=-4):
+    def before_parties(level=7, ticks=23375000, changes=None, honour=-4, world=None, membership=0):
+        world = world or [faction('First', 5), faction('Second', 6)]
         flags = changes or {}
         prefix = (header + string('Slot') + string('René') + pack('<ifQ', level, ticks / 100000, ticks)
                   + bytes(36 + 20 + 20) + string('') + bytes(41) + string(''))
-        return (prefix + bytes(48 + 9*4) + pack('<i2q', 2, 12, honour) + bytes(8) + pack('<i', len(quests))
+        return (prefix + bytes(48 + 9*4) + pack('<i3q', 3, 12, honour, membership) + bytes(8) + pack('<i', len(quests))
                 + b''.join(quest(k, flags.get(k, status)) for k, status, _ in quests)
-                + pack('<3i', 0, 0, 2) + faction('First', 5) + faction('Second', 6) + bytes(8))
+                + pack('<3i', 0, 0, len(world)) + b''.join(world) + bytes(8))
     # Include wounded members, a prisoner of the same type, a mounted mercenary,
     # a mounted companion, a regular at the wage floor and an unpaid claimant.
     stacks = [(0, 1, 0, 0), (1, 4, 2, 0), (1, 2, 0, 1), (2, 2, 0, 0),
               (4, 1, 0, 0), (3, 3, 0, 0), (6, 1, 0, 0)]
     troops = [(16, 7), (0, 7), (1024, 8), (0, 2), (1040, 7), (16, 12), (16, 20)]
     def fixture(ticks=23375000, level=7, roster=stacks, changes=None, honour=-4, lord=None,
-                promoted=False, **stats):
+                promoted=False, world=None, membership=0, companion=0, **stats):
         party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
                  + bytes(68) + pack('<i', len(roster)) + b''.join(pack('<4i', *s) for s in roster)
                  + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
         details = sum(136 for s in roster if not troops[s[0]][0] & 16)
-        return (before_parties(level, ticks, changes, honour) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
+        return (before_parties(level, ticks, changes, honour, world, membership) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
                 + troop(16, level, **stats) + b''.join(troop(*t) for t in troops[1:4])
-                + troop(*troops[4], role=2 if promoted else 5, reputation=6)
+                + troop(*troops[4], role=2 if promoted else 5, reputation=6, faction=companion)
                 + troop(*troops[5], role=2, **(lord or {}))
                 + troop(*troops[6], role=9, title='Lord', reputation=2) + bytes(42*4 + 4 + 32))
     full = fixture()
@@ -191,7 +192,10 @@ with tempfile.TemporaryDirectory() as folder:
         assert first['imported'] and not ingest(full)['imported']
         original = cli('snapshots', 'Test')
         with closing(sqlite3.connect(database)) as db:
-            db.executescript('ALTER TABLE snapshots DROP COLUMN nobility_ready; PRAGMA user_version = 2;')
+            remove_realm = ('DROP TABLE diplomacy; DROP TABLE kingdoms; DROP INDEX children; '
+                            'ALTER TABLE snapshots DROP COLUMN player_faction; '
+                            'ALTER TABLE snapshots DROP COLUMN realm_changes; PRAGMA user_version = 3;')
+            db.executescript(remove_realm + 'ALTER TABLE snapshots DROP COLUMN nobility_ready; PRAGMA user_version = 2;')
         # A table name collision must roll the whole migration back, including ALTER TABLE.
         assert b'already exists' in cli('campaigns', code=1)
         with closing(sqlite3.connect(database)) as db:
@@ -308,8 +312,95 @@ with tempfile.TemporaryDirectory() as folder:
         restored = cli('reprocess', path, *args, '--campaign', 'Partial')
         assert restored['characterUpdated'] and restored['noblesUpdated'] and not restored['imported']
         assert cli('nobility', 'Partial')['unknown'] == 0
+        # A tiny compiled faction range including a dormant player faction and a non-kingdom.
+        variables.write_bytes(definitions + b'players_kingdom\n')
+        codes = ['fac_no_faction', '0 fac_player_supporters_faction', 'fac_kingdom_1',
+                 'fac_kingdom_2', 'fac_kingdoms_end']
+        table('factions', codes)
+
+        def political(ab=0, ba=0, truce=0, days=0, name='First', state=0, player=False,
+                      leader=5, marshal=-1, lord=2, short=False, membership=0):
+            def row(label, values, target=0, raw=0):
+                relations = [0.0] * len(codes)
+                relations[target] = raw
+                return (slot_bytes(22 if short else 140, values) + pack('<5f', *relations)
+                        + string(label) + pack('<BIi', label == name != 'First', 0xffaa1100, 0) + notes)
+            world = [row('None', {}), row('Crown', {21: 0 if player else 2, 11: 0, 8: -1}),
+                     row(name, {11: leader, 8: marshal, 122: truce, 132: 4}, 3, ab),
+                     row('Second', {11: 999, 8: -1, 21: state}, 2, ba), row('End', {})]
+            return fixture(ticks=23375000 + 2400000 * days, world=world, membership=1 if player else membership,
+                           promoted=True, companion=2, lord=dict(faction=lord))
+
+        def record(blob, parent=None):
+            branch = () if parent is None else ('--after', parent)
+            return ingest(blob, *branch, group='Politics')['snapshotId']
+
+        def read(tip):
+            return cli('realm', 'Politics', '--tip', tip)
+
+        def events(tip):
+            return [c['kind'] for span in read(tip)['history'] for c in span['changes']]
+
+        peace_blob = political()
+        peace = record(peace_blob)
+        war = record(political(-.5, -.25), peace)
+        assert events(peace) == [] and events(war) == ['warBegan']
+        pair, = read(war)['current']['activePairs']
+        assert pair['status'] == 'War' and [pair[k]['relation'] for k in ('forward','reverse')] == [-.5,-.25]
+        truce = record(political(truce=2), war)
+        side, = read(truce)['current']['activePairs']
+        assert side['status'] == 'Truce' and side['forward']['truceDays'] == 2
+        assert side['forward']['provocationDays'] == 4 and side['reverse']['truceDays'] == 0
+        expired = record(political(days=3), truce)
+        assert events(expired) == ['warBegan','peaceEstablished','truceBegan','truceExpired']
+        assert events(record(political(days=1), truce))[-1] == 'truceEnded'
+        for blob in (political(-.5, 0), political(float('nan')), political(-.001, -.001), political(short=True)):
+            unknown = record(blob, war)
+            assert read(unknown)['current']['activePairs'][0]['status'] == 'Unknown'
+            assert events(unknown) == ['warBegan']
+        court = record(political(name='New', leader=4, marshal=5, player=True), peace)
+        current = read(court)['current']
+        assert current['affiliation'] == 'Crown' and len(current['directory']) == 3
+        assert current['directory'][1]['renamed'] and current['directory'][1]['colour'] == 0xffaa1100
+        assert set(events(court)) == {'playerKingdomAppeared','renamed','leaderChanged','marshalChanged','playerFactionChanged'}
+        assert events(record(political(lord=3), peace)) == ['allegianceChanged']
+        defeated = record(political(state=1), peace)
+        assert not read(defeated)['current']['activePairs'] and events(defeated) == ['kingdomInactive']
+        assert events(record(political(days=4), defeated)) == ['kingdomInactive','kingdomActive']
+        missing = record(political(lord=999, membership=999, leader=999), peace)
+        assert not events(missing) and 'affiliation' not in read(missing)['current']
+        table('factions', [*codes[:3], 'fac_civilian', codes[4]])
+        absent = record(political(-.5, -.5, days=5), peace)
+        assert not events(absent) and len(read(absent)['current']['directory']) == 1
+        table('factions', codes)
+        assert b'--tip' in cli('realm', 'Politics', code=1)
+        assert 'politics' not in cli('compare', war, court)
+        assert b'campaign' in cli('realm', 'Test', '--tip', war, code=1)
+        # Roll a populated database back to the v3 layout. A DDL collision must leave it intact.
+        with closing(sqlite3.connect(database)) as db:
+            db.executescript(remove_realm + 'CREATE TABLE diplomacy(x);')
+        assert b'already exists' in cli('campaigns', code=1)
         with closing(sqlite3.connect(database)) as db:
             assert db.execute('PRAGMA user_version').fetchone() == (3,)
+            assert 'realm_changes' not in {r[1] for r in db.execute('PRAGMA table_info(snapshots)')}
+            db.executescript('DROP TABLE diplomacy;')
+        assert 'current' not in read(war)
+        restore = ('reprocess', path, *args, '--campaign', 'Politics')
+        path.write_bytes(political(-.5, -.25))
+        assert cli(*restore)['realmUpdated'] and events(war) == []
+        path.write_bytes(political(days=100))
+        assert b'SHA-256' in cli(*restore, code=1) and 'current' not in read(peace)
+        path.write_bytes(peace_blob)
+        assert cli(*restore)['realmUpdated'] and events(war) == ['warBegan']
+        assert 'realmUpdated' not in cli(*restore) and events(war) == ['warBegan']
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (4,)
+            for table_name in ('kingdoms', 'diplomacy'):
+                try:
+                    db.execute(f'INSERT INTO {table_name} SELECT * FROM {table_name} LIMIT 1')
+                    raise AssertionError('Duplicate accepted')
+                except sqlite3.IntegrityError:
+                    db.rollback()
             assert db.execute('SELECT COUNT(*) FROM nobles WHERE snapshot_id=?', (a,)).fetchone() == (2,)
             assert not db.execute('PRAGMA foreign_key_check').fetchall()
             assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
@@ -318,4 +409,4 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         for suffix in ('', '-journal', '-wal', '-shm'):
             Path(str(database) + suffix).unlink(missing_ok=True)
-print('Parser, character, treasury, nobility, history, branching, integrity and migration checks passed')
+print('Parser, character, treasury, nobility, diplomacy, history, branching, integrity and migration checks passed')

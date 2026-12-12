@@ -20,6 +20,7 @@ static class SnapshotChanges
         var b = current.Info;
         return new {
             fromId = a.Id, toId = b.Id, relation,
+            politics = a.Id == b.ParentId && previous.Politics != null ? current.Politics : null,
             time = new {
                 before = new { a.CampaignDate, a.CampaignTime, a.GameTicks },
                 after = new { b.CampaignDate, b.CampaignTime, b.GameTicks },

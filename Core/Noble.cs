@@ -3,7 +3,8 @@ record Noble(int TroopId, string Id, string Name, string Origin, int? FactionId,
              bool? Ruler, long? Occupation, long? Renown, long? Controversy, long? BaseRelation,
              long? Reputation, long? Relation, bool? Captive, string? Party, string? Center)
 {
-    public bool? Active => Occupation switch { 2 => true, 0 or 9 => false, _ => null };
+    public bool? Active => IsActive(Occupation);
+    public static bool? IsActive(long? occupation) => occupation switch { 2 => true, 0 or 9 => false, _ => null };
 
     // Native troop_get_player_relation, including the exclusive upper limit of val_clamp.
     public static long? Effective(long? raw, long? reputation, long? honour)
