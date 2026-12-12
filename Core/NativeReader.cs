@@ -2,7 +2,7 @@ using System.Globalization;
 
 // Native 1.174 only. Start immediately after the game log and walk the
 // variable-sized records in file order. No fixed offsets into a particular slot.
-sealed class NativeReader(SaveReader reader, string directory)
+sealed partial class NativeReader(SaveReader reader, string directory)
 {
     private const int Hero = 0x10;
     private const int Mounted = 0x400;
@@ -42,7 +42,7 @@ sealed class NativeReader(SaveReader reader, string directory)
         return new NativeState(campaignDate, campaignTime, partyName == player,
             hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
             hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
-            stacks, questStates, hero.Character);
+            stacks, questStates, hero.Character, nobles);
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -161,14 +161,8 @@ sealed class NativeReader(SaveReader reader, string directory)
         int scenes = TableCount("scenes");
         for (int i = 0; i < scenes; i++)
             SkipSlots();
-        int factions = TableCount("factions");
-        for (int i = 0; i < factions; i++) {
-            SkipSlots();
-            reader.Skip(factions * 4L); // One relation per faction.
-            SkipText();
-            reader.Skip(1 + 4 + 4);
-            ReadNotes();
-        }
+        int factionCount = TableCount("factions");
+        for (int i = 0; i < factionCount; i++) ReadFaction(factionCount);
         reader.SkipArray("map track", 24);
         int templates = TableCount("party_templates");
         for (int i = 0; i < templates; i++) {
@@ -187,17 +181,22 @@ sealed class NativeReader(SaveReader reader, string directory)
         for (int i = 0; i < parties; i++) {
             if (!reader.ValidRecord())
                 continue;
-            reader.Skip(8); // Raw and runtime IDs.
+            reader.Skip(4); // Raw index
+            int runtime = reader.ReadInt32();
             string id = reader.Text();
             string partyName = reader.Text();
+            if (id.StartsWith("p_town_", StringComparison.Ordinal) || id.StartsWith("p_castle_", StringComparison.Ordinal))
+                centers[runtime] = partyName;
             reader.Skip(8 + 8 * 4 + 7 * 4); // Flags, AI fields, map coordinates.
             if (i == 0) {
                 if (id != "p_main_party")
                     throw new InvalidDataException("Expected p_main_party at party 0");
                 name = partyName;
                 stacks = ReadStacks(troops, player);
+                foreach (var stack in stacks.Where(s => s.IsPrisoner && s.Count > 0))
+                    PartyMember(runtime, name, stack.TroopId, true, false);
             } else {
-                reader.SkipArray("party stack", 16);
+                ReadPartyMembers(runtime, partyName, troops);
             }
             reader.Skip(4 + 1); // Bearing and renamed flag.
             SkipText();
@@ -372,8 +371,11 @@ sealed class NativeReader(SaveReader reader, string directory)
         var (maxHealth, partyLimit, leadership, stats, playerFlags) = ReadPlayerStats(honour, rule);
         for (int i = 0; i < count; i++) {
             ulong flags = playerFlags;
+            string? origin = troops[i].IsHero ? Origin(troops[i].Id) : null;
+            long[] slots = [];
             if (i != 0) {
-                SkipSlots();
+                if (origin == null) SkipSlots();
+                else slots = ReadSlots(151);
                 reader.Skip(4 * 4 + 7 * 4 + 24); // Attributes, proficiencies and packed skills.
                 ReadNotes();
                 flags = reader.ReadUInt64();
@@ -392,11 +394,14 @@ sealed class NativeReader(SaveReader reader, string directory)
                         throw new InvalidDataException($"Invalid player health at byte {reader.Position - 4}");
                     player = new Player(level, gold, offset, experience, health, maxHealth, partyLimit, stats);
                 }
-                reader.Skip(4 + (96 + 10) * 8 + 4 * 8); // Faction, inventory, equipment, face.
+                int faction = reader.ReadInt32();
+                reader.Skip((96 + 10) * 8 + 4 * 8); // Inventory, equipment, face.
+                string name = troops[i].Name;
                 if (reader.ReadBoolean()) {
-                    SkipText();
+                    name = reader.Text();
                     SkipText();
                 }
+                if (origin != null) RecordNoble(i, troops[i], origin, slots, name, faction, honour);
             }
             reader.Skip(4); // Troop class.
         }
