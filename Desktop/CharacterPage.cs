@@ -44,7 +44,7 @@ static class CharacterPage
         var summary = Grid("*,Auto");
         summary.Place(Text(progress == null ? $"{s.Experience} XP" : $"{s.Experience} / {progress.Target} XP", 21, Brown, true));
         summary.Place(Text(progress == null ? "Next threshold unavailable" :
-            $"{progress.Remaining} XP to level {s.Level + 1}", 19, Wine, true), 1);
+            $"Estimated   ·   {progress.Remaining} XP to level {s.Level + 1}", 19, Wine, true), 1);
         page.Children.Add(summary);
         if (progress?.Fraction is double fraction) {
             var fill = Grid();

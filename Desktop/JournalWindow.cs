@@ -28,6 +28,7 @@ sealed partial class JournalWindow : Window
     readonly List<Button> buttons = [];
     readonly List<Button> sections = [];
     Journal? journal;
+    NobilityPage? nobility;
     int index, tab, section;
     double titleSize = 46;
 
@@ -52,7 +53,7 @@ sealed partial class JournalWindow : Window
         pages.Place(right, 1);
         frame.Place(BookCover(pages), row: 1);
         footer.Children.Add(MetalKey("Import Save", Import));
-        foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Quests" }) {
+        foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Nobility", "Quests" }) {
             int number = sections.Count;
             var button = MetalKey(name, () => { tab = number; section = 0; RenderPage(); });
             nav.Children.Add(button);
@@ -75,7 +76,7 @@ sealed partial class JournalWindow : Window
         Resize(new Size(Width, Height));
         SizeChanged += (_, e) => Resize(e.NewSize);
         KeyDown += (_, e) => {
-            if (journal?.Entries.Length > 0 && e.Key is Key.Left or Key.Right) {
+            if (e.Source is not TextBox && journal?.Entries.Length > 0 && e.Key is Key.Left or Key.Right) {
                 Select(Math.Clamp(index + (e.Key == Key.Left ? -1 : 1), 0, journal.Entries.Length - 1));
                 e.Handled = true;
             }
@@ -104,8 +105,10 @@ sealed partial class JournalWindow : Window
         turnPage.Padding = new Thickness(0, compact ? 10 : 18, 0, 0);
         left.Margin = new Thickness(spread * .32 * .09, compact ? 20 : 30);
         right.Margin = new Thickness(spread * .68 * .07, compact ? 22 : 34, spread * .68 * .17, compact ? 18 : 26);
-        foreach (var button in footer.Children.OfType<Button>().Concat(sections))
-            button.Width = Math.Min(202, (frame.Width - 60) / 7);
+        foreach (var button in footer.Children.OfType<Button>().Concat(sections)) {
+            button.Width = (frame.Width - 68) / 8;
+            if (button.Content is TextBlock caption) caption.FontSize = Math.Clamp(button.Width * .145, 18, 22);
+        }
         double next = Math.Clamp(layout.Width * .035, 34, 56);
         if (Math.Abs(next - titleSize) > .5) {
             titleSize = next;
@@ -231,6 +234,7 @@ sealed partial class JournalWindow : Window
     void ShowJournal(int? position = null)
     {
         if (journal == null) return;
+        nobility = null;
         left.Children.Clear();
         var list = new StackPanel();
         buttons.Clear();
@@ -357,8 +361,14 @@ sealed partial class JournalWindow : Window
         if (journal == null || journal.Entries.Length == 0) return;
         for (int i = 0; i < sections.Count; i++)
             sections[i].Classes.Set("selected", i == tab);
-        article.Content = Pages.Render(journal.Entries, index, tab, titleSize, section,
-            choice => { section = choice; RenderPage(); });
+        if (tab == 4) {
+            nobility ??= new NobilityPage(this, profile, article.ScrollToHome);
+            article.Content = nobility.Body;
+            nobility.Show(journal.Entries[index].Info);
+        } else {
+            article.Content = Pages.Render(journal.Entries, index, tab, titleSize, section,
+                choice => { section = choice; RenderPage(); });
+        }
         article.ScrollToHome();
     }
 }

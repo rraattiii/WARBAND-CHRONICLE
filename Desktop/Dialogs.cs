@@ -49,7 +49,7 @@ static class Dialogs
         return window.ShowDialog(owner);
     }
 
-    static Window Choose<T>(string title, IEnumerable<T> options, Func<T, string> name) where T : class
+    public static Window Choose<T>(string title, IEnumerable<T> options, Func<T, string> name) where T : class
     {
         var window = new Window();
         var items = new StackPanel();

@@ -22,11 +22,11 @@ static class Pages
             TreasuryPage.Draw(page, entries, index, titleSize, section, choose);
             return page;
         }
-        string title = tab switch { 2 => "Company roll", 4 => "Quest journal", _ => entry.Heading };
+        string title = tab switch { 2 => "Company roll", 5 => "Quest journal", _ => entry.Heading };
         page.Children.Add(Heading(title, titleSize));
         switch (tab) {
             case 2: Army(page, entry); break;
-            case 4: Quests(page, entries, index); break;
+            case 5: Quests(page, entries, index); break;
             default: Chronicle(page, entry); break;
         }
         return page;
