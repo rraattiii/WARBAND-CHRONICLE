@@ -36,16 +36,23 @@ sealed partial class NativeReader
         else if (first) leaders[(party, troop)] = name;
     }
 
-    void ReadPartyMembers(int runtime, string name, Troop[] troops)
+    GarrisonStack[]? ReadPartyMembers(int runtime, string name, Troop[] troops, bool center)
     {
         int count = reader.Count("party stack", 16);
+        GarrisonStack[]? roster = center ? new GarrisonStack[count] : null;
         for (int j = 0; j < count; j++) {
             int troop = reader.ReadInt32(), quantity = reader.ReadInt32();
-            reader.ReadInt32(); // Wounded
+            int wounded = reader.ReadInt32();
             int flags = reader.ReadInt32();
+            if (roster != null) {
+                if ((uint)troop >= troops.Length || quantity < 0 || wounded < 0 || wounded > quantity)
+                    roster = null; // An incomplete roll cannot establish a total.
+                else roster[j] = new(troops[troop].Id, troops[troop].Name, quantity, wounded, (flags & Prisoner) != 0);
+            }
             if ((uint)troop < troops.Length && troops[troop].IsHero && quantity > 0)
                 PartyMember(runtime, name, troop, (flags & Prisoner) != 0, j == 0);
         }
+        return roster;
     }
 
     void RecordNoble(int i, Troop troop, string origin, long[] slots, string name, int faction, long? honour)

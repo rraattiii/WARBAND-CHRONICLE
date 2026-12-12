@@ -39,10 +39,11 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             throw new InvalidDataException($"Unexpected trailing data at byte {reader.Position}");
 
         var (campaignDate, campaignTime) = CampaignClock(rawDate, ticks);
+        var realm = Realm(player, membership);
         return new NativeState(campaignDate, campaignTime, partyName == player,
             hero.Level, hero.Level == level, hero.Gold, hero.GoldOffset,
             hero.Experience, hero.Health, hero.MaxHealth, hero.PartyLimit, morale,
-            stacks, questStates, hero.Character, nobles, Realm(player, membership));
+            stacks, questStates, hero.Character, nobles, realm, Settlements(realm));
     }
 
     private static (string Date, string Time) CampaignClock(float rawDate, ulong ticks)
@@ -185,9 +186,14 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             int runtime = reader.ReadInt32();
             string id = reader.Text();
             string partyName = reader.Text();
-            if (id.StartsWith("p_town_", StringComparison.Ordinal) || id.StartsWith("p_castle_", StringComparison.Ordinal))
-                centers[runtime] = partyName;
-            reader.Skip(8 + 8 * 4 + 7 * 4); // Flags, AI fields, map coordinates.
+            int? type = CenterType(id);
+            if (type is 2 or 3) centers[runtime] = partyName;
+            reader.Skip(8 + 2 * 4); // Flags, menu, template.
+            int faction = reader.ReadInt32();
+            reader.Skip(5 * 4 + 4 * 4); // AI, initial and target positions.
+            float x = reader.ReadSingle(), y = reader.ReadSingle();
+            reader.Skip(4);
+            GarrisonStack[]? roster = null;
             if (i == 0) {
                 if (id != "p_main_party")
                     throw new InvalidDataException("Expected p_main_party at party 0");
@@ -196,7 +202,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
                 foreach (var stack in stacks.Where(s => s.IsPrisoner && s.Count > 0))
                     PartyMember(runtime, name, stack.TroopId, true, false);
             } else {
-                ReadPartyMembers(runtime, partyName, troops);
+                roster = ReadPartyMembers(runtime, partyName, troops, type != null);
             }
             reader.Skip(4 + 1); // Bearing and renamed flag.
             SkipText();
@@ -211,7 +217,11 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             reader.SkipArray("attached party", 4);
             reader.SkipArray("particle system", 4);
             ReadNotes();
-            SkipSlots();
+            if (type != null) {
+                var values = ReadSlots(138);
+                if (Slot(values, 0) == type)
+                    places.Add(new(runtime, id, partyName, faction, x, y, values, roster));
+            } else SkipSlots();
         }
         return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
     }
