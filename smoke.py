@@ -98,10 +98,12 @@ with tempfile.TemporaryDirectory() as folder:
               (4, 1, 0, 0), (3, 3, 0, 0), (6, 1, 0, 0)]
     troops = [(16, 7), (0, 7), (1024, 8), (0, 2), (1040, 7), (16, 12), (16, 20)]
     def fixture(ticks=23375000, level=7, roster=stacks, changes=None, honour=-4, lord=None,
-                promoted=False, world=None, membership=0, companion=0, **stats):
+                promoted=False, world=None, membership=0, companion=0, places=(), **stats):
         party = (pack('<5i', 1, 1, 1, 0, 0) + string('p_main_party') + string('René')
                  + bytes(68) + pack('<i', len(roster)) + b''.join(pack('<4i', *s) for s in roster)
                  + bytes(5) + string('') + pack('<f', 0.625) + bytes(73 + 8) + notes + bytes(4))
+        count = 1 + len(places)
+        party = pack('<2i', count, count) + party[8:] + b''.join(places)
         details = sum(136 for s in roster if not troops[s[0]][0] & 16)
         return (before_parties(level, ticks, changes, honour, world, membership) + party + bytes(details) + pack('<3i', 0, 0, len(troops))
                 + troop(16, level, **stats) + b''.join(troop(*t) for t in troops[1:4])
@@ -192,7 +194,9 @@ with tempfile.TemporaryDirectory() as folder:
         assert first['imported'] and not ingest(full)['imported']
         original = cli('snapshots', 'Test')
         with closing(sqlite3.connect(database)) as db:
-            remove_realm = ('DROP TABLE diplomacy; DROP TABLE kingdoms; DROP INDEX children; '
+            remove_places = ('DROP TABLE settlements; DROP TABLE rolls; '
+                             'ALTER TABLE snapshots DROP COLUMN transfers; PRAGMA user_version = 4;')
+            remove_realm = remove_places + ('DROP TABLE diplomacy; DROP TABLE kingdoms; DROP INDEX children; '
                             'ALTER TABLE snapshots DROP COLUMN player_faction; '
                             'ALTER TABLE snapshots DROP COLUMN realm_changes; PRAGMA user_version = 3;')
             db.executescript(remove_realm + 'ALTER TABLE snapshots DROP COLUMN nobility_ready; PRAGMA user_version = 2;')
@@ -319,7 +323,7 @@ with tempfile.TemporaryDirectory() as folder:
         table('factions', codes)
 
         def political(ab=0, ba=0, truce=0, days=0, name='First', state=0, player=False,
-                      leader=5, marshal=-1, lord=2, short=False, membership=0):
+                      leader=5, marshal=-1, lord=2, short=False, membership=0, places=()):
             def row(label, values, target=0, raw=0):
                 relations = [0.0] * len(codes)
                 relations[target] = raw
@@ -329,7 +333,7 @@ with tempfile.TemporaryDirectory() as folder:
                      row(name, {11: leader, 8: marshal, 122: truce, 132: 4}, 3, ab),
                      row('Second', {11: 999, 8: -1, 21: state}, 2, ba), row('End', {})]
             return fixture(ticks=23375000 + 2400000 * days, world=world, membership=1 if player else membership,
-                           promoted=True, companion=2, lord=dict(faction=lord))
+                           promoted=True, companion=2, lord=dict(faction=lord), places=places)
 
         def record(blob, parent=None):
             branch = () if parent is None else ('--after', parent)
@@ -399,8 +403,85 @@ with tempfile.TemporaryDirectory() as folder:
         path.write_bytes(peace_blob)
         assert cli(*restore)['realmUpdated'] and events(war) == ['warBegan']
         assert 'realmUpdated' not in cli(*restore) and events(war) == ['warBegan']
+        # Settlement history is independent of political membership and never
+        # crosses a missing observation or a sibling branch.
+        def center(index, key, label, kind, owner, faction=2, size=5, wealth=55, raid=0, siege=-1, bound=6, slots=138):
+            props = {0: kind, 7: owner, 26: -2, 35: raid, 47: 99, 48: 14, 50: wealth,
+                     54: siege, 120: bound, 131: 1, 134: 1}
+            return (pack('<3i', 1, index, index) + string(key) + string(label) + bytes(16) + pack('<i', faction)
+                    + bytes(48) + pack('<9i', 2, 1, size, 1, 0, 1, 2, 0, 1)
+                    + bytes(5) + string('') + bytes(85) + notes + slot_bytes(slots, props))
+
+        def domain(owner, siege=-1, **kw):
+            return political(places=[
+                center(6, 'p_town_1', 'Oak', 3, 5, siege=siege),
+                center(7, 'p_castle_1', 'Ash', 2, -1, slots=3),
+                center(8, 'p_village_1', 'Elm', 4, owner, **kw),
+                center(9, 'p_town_training', 'Fields', 3, 0),
+                center(10, 'p_town_8', 'Camp', 1, 0)])
+
+        def keep(blob, parent=None, code=0):
+            return ingest(blob, *(('--after', parent) if parent else ()), group='Places', code=code)
+
+        def directory(key, *opts):
+            return cli('settlements', 'Places', '--tip', key, *opts)
+
+        start = domain(-1)
+        gained = domain(0, faction=3, size=8, raid=1, bound=7, wealth=85, siege=0)
+        lost = domain(5, raid=2)
+        root = keep(start)['snapshotId']
+        mine = keep(gained, root)['snapshotId']
+        other = keep(domain(5), root)['snapshotId']
+        gone = keep(lost, mine)['snapshotId']
+        healed = keep(domain(5, wealth=62), gone)['snapshotId']
+        absent = keep(political(), healed)['snapshotId']
+        unknown = keep(domain(999), absent)['snapshotId']
+        data = directory(root)
+        assert len(data['settlements']) == 3 and not data['transfers']
+        ash, oak, elm = data['settlements']
+        assert ash['ownership'] == 'Unknown' and not {'status','lord','relation','prosperity','buildings'}.intersection(ash)
+        assert oak['ownership'] == 'Noble' and oak['tariffs'] == 14 and oak['status'] == 'No siege'
+        assert elm['ownership'] == 'Unassigned' and elm['improvements'] == ['Mill', 'Messenger post']
+        assert (elm['boundName'], elm['relation'], elm['rents'], elm['prisoners']) == ('Oak', -2, 99, 2)
+        visits = directory(healed, '--place', 'p_village_1')
+        assert [r['id'] for r in visits] == [root, mine, gone, healed]
+        places = [r['place'] for r in visits]
+        assert [p['status'] for p in places] == ['Normal','Being raided','Looted','Normal']
+        assert [p['ownership'] for p in places] == ['Unassigned','Player','Noble','Noble']
+        assert (places[1]['wealth'], places[1]['boundName'], places[1]['garrison']) == ('Very rich','Ash',8)
+        assert places[-1]['roster'][0]['wounded'] == 1 and places[-1]['roster'][1]['prisoner']
+        assert directory(mine)['settlements'][1]['status'] == 'Under siege'
+        assert directory(mine)['transfers'][0]['kingdom'] == 'Second'
+        assert directory(other)['transfers'][0]['to'] == 'trp_kingdom_1_lord'
+        assert not directory(absent)['recorded'] and not directory(unknown)['transfers']
+        assert 'place' not in directory(unknown, '--place', 'p_village_1')[-2]
+        assert directory(unknown)['settlements'][-1]['ownership'] == 'Unknown'
+        assert b'UNIQUE' in keep(political(places=[center(i,'p_town_1','Oak',3,5) for i in (1,2)]), root, code=1)
+        original = cli('snapshots', 'Places')
+        assert len(original) == 7
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('SELECT COUNT(*) FROM rolls').fetchone() == (2,)
+            db.executescript(remove_places + 'CREATE TABLE settlements(x);')
+        assert b'already exists' in cli('campaigns', code=1)
         with closing(sqlite3.connect(database)) as db:
             assert db.execute('PRAGMA user_version').fetchone() == (4,)
+            assert 'transfers' not in {r[1] for r in db.execute('PRAGMA table_info(snapshots)')}
+            db.executescript('DROP TABLE settlements;')
+        assert not directory(root)['recorded']
+        refill = ('reprocess', path, *args, '--campaign', 'Places')
+        path.write_bytes(domain(-2))
+        assert b'SHA-256' in cli(*refill, code=1)
+        for blob in (lost, gained, domain(5)):
+            path.write_bytes(blob)
+            assert cli(*refill)['settlementsUpdated']
+        assert directory(mine)['transfers'] == [] and directory(gone)['transfers'][0]['from'] == 'trp_player'
+        path.write_bytes(start)
+        assert cli(*refill)['settlementsUpdated'] and 'settlementsUpdated' not in cli(*refill)
+        assert directory(mine)['transfers'][0]['to'] == 'trp_player'
+        assert directory(other)['transfers'][0]['to'] == 'trp_kingdom_1_lord'
+        assert cli('snapshots', 'Places') == original
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (5,)
             for table_name in ('kingdoms', 'diplomacy'):
                 try:
                     db.execute(f'INSERT INTO {table_name} SELECT * FROM {table_name} LIMIT 1')
@@ -415,4 +496,4 @@ with tempfile.TemporaryDirectory() as folder:
     finally:
         for suffix in ('', '-journal', '-wal', '-shm'):
             Path(str(database) + suffix).unlink(missing_ok=True)
-print('Parser, character, treasury, nobility, diplomacy, history, branching, integrity and migration checks passed')
+print('Parser, character, treasury, nobility, diplomacy, settlements, history, branching, integrity and migration checks passed')

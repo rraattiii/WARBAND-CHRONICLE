@@ -6,10 +6,11 @@ record SnapshotInfo(long Id, string Campaign, long? ParentId, string Sha256, str
                     int Level, int Experience, float Health, long MaxHealth, long Gold,
                     long PartyLimit, long MemberCount, long PrisonerCount, long WeeklyWages, float Morale);
 
-record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates, CharacterStats? Character, RealmChange[]? Politics);
+record Snapshot(SnapshotInfo Info, TroopStack[] Stacks, Quest[] QuestStates, CharacterStats? Character, RealmChange[]? Politics,
+                Transfer[]? Transfers = null);
 record CampaignInfo(long Id, string Campaign, long SnapshotCount);
 record ImportResult(bool Imported, long SnapshotId, string Campaign, long? ParentId, string Sha256,
-                    bool? CharacterUpdated = null, bool? NoblesUpdated = null, bool? RealmUpdated = null);
+                    bool? CharacterUpdated = null, bool? NoblesUpdated = null, bool? RealmUpdated = null, bool? SettlementsUpdated = null);
 
 sealed partial class HistoryStore : IDisposable
 {
@@ -99,8 +100,12 @@ sealed partial class HistoryStore : IDisposable
             case 3:
                 using (var migration = Command(RealmSchema, tx))
                     migration.ExecuteNonQuery();
-                break;
+                goto case 4;
             case 4:
+                using (var migration = Command(SettlementSchema, tx))
+                    migration.ExecuteNonQuery();
+                break;
+            case 5:
                 break;
             default:
                 throw new InvalidDataException("Unsupported history database version. No changes made.");
@@ -132,9 +137,10 @@ sealed partial class HistoryStore : IDisposable
             bool updated = FillCharacter(existing, state.Character, tx);
             bool noblesUpdated = FillNobles(existing, state.Nobles, tx);
             bool realmUpdated = FillRealm(existing, state.Realm, tx);
+            bool placesUpdated = FillSettlements(existing, state.Settlements, tx);
             tx.Commit();
             return new ImportResult(false, existing, label, null, sha256, updated ? true : null, noblesUpdated ? true : null,
-                realmUpdated ? true : null);
+                realmUpdated ? true : null, placesUpdated ? true : null);
         }
         if (reprocessOnly)
             throw new ArgumentException("No matching SHA-256 in this campaign. Nothing was imported.");
@@ -188,6 +194,7 @@ sealed partial class HistoryStore : IDisposable
         long id = (long)insert.ExecuteScalar()!;
         FillNobles(id, state.Nobles, tx);
         FillRealm(id, state.Realm, tx);
+        FillSettlements(id, state.Settlements, tx);
         tx.Commit();
         return new ImportResult(true, id, label, parent, sha256);
     }
@@ -259,7 +266,7 @@ sealed partial class HistoryStore : IDisposable
     public Snapshot Get(long id)
     {
         using var cmd = Command($"""
-            SELECT {Columns}, s.stacks, s.quests, s.character_json, s.realm_changes
+            SELECT {Columns}, s.stacks, s.quests, s.character_json, s.realm_changes, s.transfers
             FROM snapshots s JOIN campaigns c ON c.id = s.campaign_id WHERE s.id = $id
             """);
         cmd.Parameters.AddWithValue("$id", id);
@@ -270,6 +277,7 @@ sealed partial class HistoryStore : IDisposable
             JsonSerializer.Deserialize<TroopStack[]>(row.GetString(19), Storage) ?? throw new InvalidDataException("Missing roster."),
             JsonSerializer.Deserialize<Quest[]>(row.GetString(20), Storage) ?? throw new InvalidDataException("Missing quests."),
             row.IsDBNull(21) ? null : JsonSerializer.Deserialize<CharacterStats>(row.GetString(21), Storage),
-            row.IsDBNull(22) ? null : JsonSerializer.Deserialize<RealmChange[]>(row.GetString(22), Storage));
+            row.IsDBNull(22) ? null : JsonSerializer.Deserialize<RealmChange[]>(row.GetString(22), Storage),
+            row.IsDBNull(23) ? null : JsonSerializer.Deserialize<Transfer[]>(row.GetString(23), Storage));
     }
 }

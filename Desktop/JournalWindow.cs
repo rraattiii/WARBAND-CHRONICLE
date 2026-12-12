@@ -226,7 +226,7 @@ sealed partial class JournalWindow : Window
         var result = await new ImportWindow(profile, journal).ShowDialog<ImportResult?>(this);
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
-        else if (result.CharacterUpdated == true || result.NoblesUpdated == true || result.RealmUpdated == true) {
+        else if (result.CharacterUpdated == true || result.NoblesUpdated == true || result.RealmUpdated == true || result.SettlementsUpdated == true) {
             if (journal.Label == result.Campaign && journal.Entries.Length > 0)
                 await Load(journal.Label, journal.Entries[^1].Info.Id, index);
             await Dialogs.Message(this, "Details restored",

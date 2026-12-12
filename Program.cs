@@ -10,6 +10,7 @@ const string usage = """
     Chronicle [--db PROFILE] snapshots LABEL
     Chronicle [--db PROFILE] summary LABEL [--tip ID]
     Chronicle [--db PROFILE] realm LABEL [--tip ID]
+    Chronicle [--db PROFILE] settlements LABEL [--tip ID] [--place CODE]
     Chronicle [--db PROFILE] nobility LABEL [--tip ID] [--troop ID]
     Chronicle [--db PROFILE] history LABEL [--tip ID]
     Chronicle [--db PROFILE] compare FROM_ID TO_ID
@@ -21,7 +22,7 @@ try {
         return 0;
     }
     object result;
-    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare" or "nobility" or "realm")]) {
+    if (args is [_, "--native", _] || args is [not ("campaigns" or "import" or "reprocess" or "snapshots" or "summary" or "history" or "compare" or "nobility" or "realm" or "settlements")]) {
         result = SaveParser.Read(args[0], args.ElementAtOrDefault(2));
     } else {
         string? profile = null;
@@ -48,6 +49,22 @@ try {
                 break;
             case ["snapshots", var campaign]:
                 result = store.Snapshots(campaign);
+                break;
+            case ["settlements", var region, .. var filters]:
+                long? end = null;
+                if (filters is ["--tip", var chosen, ..]) {
+                    end = SnapshotId(chosen);
+                    filters = filters[2..];
+                }
+                long at = CampaignHistory.Lineage(store.Snapshots(region), end)[^1];
+                if (filters is ["--place", var place]) {
+                    var visits = store.SettlementHistory(at, place);
+                    if (visits.All(v => v.Place == null)) throw new ArgumentException("No such settlement on this timeline.");
+                    result = visits;
+                } else if (filters.Length == 0) {
+                    var transfers = store.Get(at).Transfers;
+                    result = new { snapshotId = at, recorded = transfers != null, transfers, settlements = store.SettlementsAt(at) };
+                } else throw new ArgumentException(usage);
                 break;
             case ["nobility", var realm, .. var options]:
                 long? endpoint = null;
