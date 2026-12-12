@@ -12,7 +12,7 @@ static class Pages
         var entry = entries[index];
         var page = new StackPanel();
         var s = entry.Info;
-        page.Children.Add(Caps($"{Date(s)}   /   {s.CampaignTime}"));
+        page.Children.Add(Caps($"{Date(s)}   ✦   {s.CampaignTime}"));
         string title = tab switch { 1 => "Company roll", 2 => "Quest journal", _ => entry.Heading };
         page.Children.Add(Heading(title, titleSize));
         switch (tab) {
@@ -26,7 +26,7 @@ static class Pages
     static void Chronicle(StackPanel page, Entry entry)
     {
         var s = entry.Info;
-        page.Children.Add(Text(entry.Summary()));
+        page.Children.Add(Text(entry.Summary(), 22));
         if (entry.Parent == null) {
             page.Children.Add(Flourish());
             page.Children.Add(Table(["First recorded save", "Amount"], [
@@ -74,7 +74,7 @@ static class Pages
     {
         var s = entry.Info;
         string prisoners = s.PrisonerCount switch { 0 => "No prisoners", 1 => "1 prisoner", _ => $"{s.PrisonerCount} prisoners" };
-        page.Children.Add(Text($"{s.MemberCount} of {s.PartyLimit} places filled    ·    {prisoners}"));
+        page.Children.Add(Text($"{s.MemberCount} of {s.PartyLimit} places filled    ·    {prisoners}", 22));
         page.Children.Add(Flourish());
         static string Label(TroopStack t) => t.Name + (t.RawWounded == 0 ? "" : $" ({t.RawWounded} wounded)");
         var paid = entry.Save.Stacks.Where(t => !t.IsPrisoner)

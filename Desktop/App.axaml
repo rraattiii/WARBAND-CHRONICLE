@@ -20,13 +20,56 @@
         </ControlTemplate>
       </Setter>
     </Style>
-    <Style Selector="Button.ink:pointerover">
+    <Style Selector="Button.ink:pointerover:not(.key)">
       <Setter Property="Opacity" Value="0.78" />
+    </Style>
+    <Style Selector="Button.key">
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="#291608" />
+      <Setter Property="Background" Value="{DynamicResource RaisedKey}" />
+      <Setter Property="Effect">
+        <DropShadowEffect OffsetX="0" OffsetY="3" BlurRadius="5" Color="#090300" Opacity="0.85" />
+      </Setter>
+    </Style>
+    <Style Selector="Button.key.selected, Button.key:pointerover">
+      <Setter Property="Background" Value="{DynamicResource PressedKey}" />
+      <Setter Property="Foreground" Value="#ffebba" />
+    </Style>
+    <Style Selector="Button.key:pressed">
+      <Setter Property="RenderTransform" Value="translateY(2px)" />
+    </Style>
+    <Style Selector="Button.choice:pointerover, Button.choice:focus-visible">
+      <Setter Property="Background" Value="#33A86120" />
+    </Style>
+    <Style Selector="RadioButton.destination">
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="Auto,*" Background="Transparent" Margin="0,1">
+            <Border Width="17" Height="17" CornerRadius="9" Background="#60FFF4C2"
+                    BorderThickness="2" BorderBrush="#764D26" Margin="3,0,12,0">
+              <Border Name="Dot" Background="#832E20" CornerRadius="6" Margin="2" IsVisible="False" />
+            </Border>
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" />
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="RadioButton.destination:checked /template/ Border#Dot">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TextBox.parchment">
+      <Setter Property="Background" Value="#55FFF4CC" />
+      <Setter Property="Foreground" Value="#321E0E" />
+      <Setter Property="BorderBrush" Value="#805324" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="FontFamily" Value="avares://WarbandChronicle/Assets#Alegreya" />
+      <Setter Property="FontSize" Value="19" />
     </Style>
     <Style Selector="Button.ink:disabled">
       <Setter Property="Opacity" Value="0.4" />
     </Style>
-    <Style Selector="Button.ink:focus-visible">
+    <Style Selector="Button.ink:focus-visible, RadioButton.destination:focus-visible">
       <Setter Property="FocusAdorner">
         <Template>
           <Border BorderBrush="#3682AB" BorderThickness="3" Margin="-2" />

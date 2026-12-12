@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -13,19 +12,21 @@ sealed partial class JournalWindow : Window
 {
     readonly string? profile;
     readonly Grid layout = Ink.Grid();
-    readonly Grid frame = Ink.Grid(rows: "82,*,52");
+    readonly Grid frame = Ink.Grid(rows: "78,*,90");
     readonly Grid pages = Ink.Grid("32*,68*");
     readonly Grid left = Ink.Grid(rows: "Auto,Auto,*,Auto");
     readonly Grid right = Ink.Grid(rows: "*,Auto");
     readonly ScrollViewer article = Scroll(new StackPanel());
-    readonly StackPanel nav = new() { Orientation = Orientation.Horizontal, Spacing = 30, HorizontalAlignment = HorizontalAlignment.Right };
+    readonly StackPanel nav = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     readonly Grid steps = Ink.Grid("*,Auto,*");
     TextBlock player = null!, date = null!, stats = null!;
-    readonly TextBlock counter = Text("", 16, Brush.Parse("#624B32"));
+    readonly TextBlock counter = Text("", 19, Brush.Parse("#624B32"));
     readonly Button earlier, later;
-    readonly Button import;
+    readonly StackPanel footer = new() { Orientation = Orientation.Horizontal, Spacing = 8,
+        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    readonly Border turnPage = new() { BorderBrush = Hairline, BorderThickness = new Thickness(0,1,0,0) };
     readonly List<Button> buttons = [];
-    readonly List<(Button Tab, TextBlock Label, TextBlock Star)> sections = [];
+    readonly List<Button> sections = [];
     Journal? journal;
     int index, tab;
     double titleSize = 46;
@@ -34,8 +35,8 @@ sealed partial class JournalWindow : Window
     {
         this.profile = profile;
         Title = "Warband Chronicle";
-        Width = 1280;
-        Height = 720;
+        Width = 1366;
+        Height = 768;
         MinWidth = 760;
         MinHeight = 470;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -49,40 +50,27 @@ sealed partial class JournalWindow : Window
         pages.Place(paper);
         pages.Place(left);
         pages.Place(right, 1);
-        var book = new Border {
-            Background = Brush.Parse("#51281D"), BorderBrush = Brush.Parse("#311C12"),
-            BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(9),
-            BoxShadow = BoxShadows.Parse("1 8 22 0 #E0090402"),
-            Child = new Border {
-                BorderBrush = Brush.Parse("#A57446"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7), Padding = new Thickness(7),
-                BoxShadow = BoxShadows.Parse("inset 0 0 5 3 #23140B"),
-                Child = new Border {
-                    CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = pages
-                }
-            }
-        };
-        frame.Place(book, row: 1);
-        frame.Place(new Border {
-            VerticalAlignment = VerticalAlignment.Bottom, Height = 5, Margin = new Thickness(10, 0, 10, 5),
-            BorderThickness = new Thickness(0, 2, 0, 1), BorderBrush = Brush.Parse("#BB945F"),
-            Background = Brush.Parse("#69472A"), IsHitTestVisible = false
-        }, row: 1);
-        var footer = Ink.Grid("*,Auto");
-        import = FooterLink("Import save", Import);
-        footer.Place(import);
-        footer.Place(FooterLink("Sources & credits", async () => await Dialogs.Credits(this)), 1);
+        frame.Place(BookCover(pages), row: 1);
+        footer.Children.Add(MetalKey("Import Save", Import));
+        foreach (var name in new[] { "Chronicle", "Army", "Quests" }) {
+            int number = sections.Count;
+            var button = MetalKey(name, () => { tab = number; RenderPage(); });
+            nav.Children.Add(button);
+            sections.Add(button);
+        }
+        footer.Children.Add(nav);
+        footer.Children.Add(MetalKey("Credits", async () => await Dialogs.Credits(this)));
         frame.Place(footer, row: 2);
 
         earlier = Step("‹ Earlier save", -1);
         later = Step("Later save ›", 1);
         later.HorizontalAlignment = HorizontalAlignment.Right;
-        steps.Margin = new Thickness(0, 20, 0, 0);
+        turnPage.Child = steps;
         steps.Place(earlier);
         steps.Place(counter, 1);
         steps.Place(later, 2);
         right.Place(article);
-        right.Place(steps, row: 1);
+        right.Place(turnPage, row: 1);
         Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
         Resize(new Size(Width, Height));
         SizeChanged += (_, e) => Resize(e.NewSize);
@@ -104,73 +92,93 @@ sealed partial class JournalWindow : Window
     void Resize(Size size)
     {
         if (size.Width <= 0 || size.Height <= 0) return;
-        double scale = Math.Min(1, Math.Min(size.Width / 1080, size.Height / 600));
+        // Keep a readable spread when the working area is small at high DPI.
+        double scale = Math.Min(1, Math.Min(size.Width / 1150, size.Height / 710));
         layout.Width = size.Width / scale;
         layout.Height = size.Height / scale;
-        frame.Width = Math.Min(1440, layout.Width * .94);
-        double spread = frame.Width - 20;
-        bool compact = layout.Height < 670;
-        double top = compact ? 22 : 36;
-        frame.RowDefinitions[0].Height = new GridLength(compact ? 66 : 82);
-        frame.RowDefinitions[2].Height = new GridLength(compact ? 39 : 52);
-        steps.Margin = new Thickness(0, compact ? 12 : 20, 0, 0);
-        left.Margin = new Thickness(spread * .32 * .08, top, spread * .32 * .08, top - 8);
-        right.Margin = new Thickness(spread * .68 * .07, top, spread * .68 * .17, top - 6);
-        double sizeNow = Math.Clamp(layout.Width * .036, 35, 54);
-        if (Math.Abs(sizeNow - titleSize) > .5) {
-            titleSize = sizeNow;
+        frame.Width = Math.Min(1500, layout.Width * .96);
+        double spread = frame.Width - 34;
+        bool compact = layout.Height < 745;
+        frame.RowDefinitions[0].Height = new GridLength(compact ? 68 : 78);
+        frame.RowDefinitions[2].Height = new GridLength(compact ? 74 : 90);
+        turnPage.Padding = new Thickness(0, compact ? 10 : 18, 0, 0);
+        left.Margin = new Thickness(spread * .32 * .09, compact ? 20 : 30);
+        right.Margin = new Thickness(spread * .68 * .07, compact ? 22 : 34, spread * .68 * .17, compact ? 18 : 26);
+        foreach (var button in footer.Children.OfType<Button>().Concat(sections))
+            button.Width = Math.Clamp(layout.Width * .14, 145, 210) + 6;
+        double next = Math.Clamp(layout.Width * .035, 34, 56);
+        if (Math.Abs(next - titleSize) > .5) {
+            titleSize = next;
             RenderPage();
         }
     }
 
-    Grid Header()
+    static Grid BookCover(Grid pages)
     {
-        var header = Ink.Grid("*,Auto");
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13 };
-        brand.Children.Add(BookArt.Crest());
-        var wordmark = Text("", 25, Gold, true, 34);
-        wordmark.LetterSpacing = 1.65;
-        foreach (string part in new[] { "Warband", " Chronicle" }) {
-            int n = part.IndexOf(part.TrimStart()[0]) + 1;
-            wordmark.Inlines!.Add(new Run(part[..n]));
-            wordmark.Inlines.Add(new Run(part[n..].ToUpperInvariant()) { FontSize = 20 });
+        var cover = Ink.Grid();
+        cover.Place(new Border {
+            Background = Brush.Parse("#4E2216"), BorderBrush = Brush.Parse("#624326"),
+            BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8),
+            BoxShadow = BoxShadows.Parse("0 5 14 0 #130802"),
+            Child = new Border {
+                BorderBrush = Brush.Parse("#D4B17A"), BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(13),
+                BoxShadow = BoxShadows.Parse("inset 0 0 7 4 #180D07"),
+                Child = new Border {
+                    CornerRadius = new CornerRadius(5), ClipToBounds = true, Child = pages,
+                    BoxShadow = BoxShadows.Parse("0 0 5 3 #1E0E05")
+                }
+            }
+        });
+        cover.Place(new Border {
+            VerticalAlignment = VerticalAlignment.Bottom, Height = 5, Margin = new Thickness(17, 0, 17, 12),
+            BorderThickness = new Thickness(0, 2, 0, 1), BorderBrush = Brush.Parse("#BB945F"),
+            Background = Brush.Parse("#69472A"), IsHitTestVisible = false
+        });
+        foreach (var x in new[] { 1, -1 }) {
+            foreach (var y in new[] { 1, -1 }) {
+                cover.Place(new Image {
+                    Source = BookArt.Corner, Width = 77, Height = 77, IsHitTestVisible = false,
+                    HorizontalAlignment = x == 1 ? HorizontalAlignment.Left : HorizontalAlignment.Right,
+                    VerticalAlignment = y == 1 ? VerticalAlignment.Top : VerticalAlignment.Bottom,
+                    RenderTransform = new ScaleTransform(x, y),
+                    Effect = new DropShadowEffect { OffsetX = x, OffsetY = 2 * y, BlurRadius = 2 }
+                });
+            }
         }
-        brand.Children.Add(wordmark);
-        header.Place(brand);
-        foreach (string name in new[] { "Chronicle", "Army", "Quests" }) {
-            int number = sections.Count;
-            var label = Text(name);
-            var button = Link(label, name, () => { tab = number; RenderPage(); });
-            button.Padding = new Thickness(8, 8);
-            button.BorderThickness = new Thickness(0, 0, 0, 1);
-            button.VerticalAlignment = VerticalAlignment.Center;
-            var star = Text("✦", 16, Brush.Parse("#EFC885"));
-            star.FontFamily = new FontFamily("Segoe UI Symbol");
-            star.IsHitTestVisible = false;
-            star.HorizontalAlignment = HorizontalAlignment.Center;
-            star.Margin = new Thickness(0, 45, 0, 0);
-            var cell = Ink.Grid();
-            cell.Place(button);
-            cell.Place(star);
-            nav.Children.Add(cell);
-            sections.Add((button, label, star));
+        return cover;
+    }
+
+    static Grid Header()
+    {
+        var header = Ink.Grid("*,Auto,*");
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            Effect = new DropShadowEffect { OffsetX = 1, OffsetY = 2, BlurRadius = 3 } };
+        if (BookArt.LocalLogo() is { } logo)
+            brand.Children.Add(new Image { Source = logo, Width = 186, Height = 54, Stretch = Stretch.Uniform });
+        else {
+            brand.Children.Add(BookArt.Crest());
+            brand.Children.Add(Caps("Warband", Gold, 29, 1.7));
         }
-        header.Place(nav, 1);
+        brand.Children.Add(new Border { Width = 1, Height = 46, Background = Brush.Parse("#AC885C") });
+        brand.Children.Add(Caps("Chronicle", Gold, 34, 3));
+        brand.Margin = new Thickness(24,0);
+        header.Place(brand, 1);
+        foreach (int col in new[] { 0, 2 }) {
+            header.Place(new Border { Height = 4, BoxShadow = BoxShadows.Parse("0 1 3 0 #0B0502"),
+                Background = new LinearGradientBrush {
+                    StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops = [new(Color.Parse("#FFF2C0"), 0), new(Color.Parse("#977546"), .14),
+                        new(Color.Parse("#49321E"), .47), new(Color.Parse("#C09866"), .86), new(Color.Parse("#493421"), 1)]
+                }
+            }, col);
+        }
         return header;
     }
 
-    static Button FooterLink(string name, Action click)
-    {
-        var label = Text(name, 13, Brush.Parse("#D8C7AC"));
-        label.FontFamily = Sans;
-        label.LetterSpacing = .5;
-        var b = Link(label, name, click);
-        b.Padding = new Thickness(0, 8);
-        return b;
-    }
-
     Button Step(string name, int direction) =>
-        Link(Text(name, 17, Wine, true), name, () => Select(index + direction));
+        Link(Text(name, 19, Wine, true), name, () => Select(index + direction));
 
     async Task Load(string? label, long? tip = null)
     {
@@ -223,7 +231,7 @@ sealed partial class JournalWindow : Window
         var entries = journal.Entries;
         var empty = entries.Length == 0;
         nav.IsVisible = !empty;
-        steps.IsVisible = !empty;
+        turnPage.IsVisible = !empty;
         if (empty) {
             bool first = journal.Campaigns.Count == 0;
             bool chooseBranch = journal.Tips.Length > 1;
@@ -241,43 +249,81 @@ sealed partial class JournalWindow : Window
         }
 
         var heading = new StackPanel();
-        var label = Ink.Grid("*,Auto");
-        label.Place(Caps("Native campaign"));
-        if (journal.Tips.Length > 1) label.Place(Link(Caps("Timeline ▾", Blue), "Choose timeline", Timelines), 1);
-        heading.Children.Add(label);
+        var campaign = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var caption = Caps("Native campaign  ▾");
+        caption.TextAlignment = TextAlignment.Center;
+        campaign.Children.Add(caption);
         player = Text(entries[^1].Info.Player, 34, strong: true);
         player.MaxLines = 1;
         player.TextTrimming = TextTrimming.CharacterEllipsis;
-        var choose = Link(player, "Choose campaign", Campaigns);
+        player.TextAlignment = TextAlignment.Center;
+        campaign.Children.Add(player);
+        var choose = Link(campaign, "Choose campaign", Campaigns);
+        choose.Classes.Add("choice");
         choose.HorizontalAlignment = HorizontalAlignment.Stretch;
-        choose.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        choose.HorizontalContentAlignment = HorizontalAlignment.Center;
         ToolTip.SetTip(choose, $"Choose campaign · {journal.Label}");
         heading.Children.Add(choose);
+        if (journal.Tips.Length > 1) {
+            var timeline = Link(Caps("Choose timeline  ▾", Blue, 17), "Choose timeline", Timelines);
+            timeline.HorizontalAlignment = HorizontalAlignment.Center;
+            heading.Children.Add(timeline);
+        }
         heading.Children.Add(new Border { Height = 11 });
-        heading.Children.Add(Rule());
-        heading.Children.Add(new Border { Height = 1 });
-        heading.Children.Add(Rule());
+        heading.Children.Add(DoubleRule());
         left.Place(heading);
-        date = Text("", 22, strong: true);
-        date.Margin = new Thickness(0, 12, 0, 6);
+        date = Text("", 22, Brush.Parse("#53351B"), true);
+        date.TextAlignment = TextAlignment.Center;
+        date.Margin = new Thickness(0, 10, 0, 8);
         left.Place(date, row: 1);
-        left.Place(Scroll(list), row: 2);
-        stats = Text("", 17);
-        stats.Margin = new Thickness(0, 10, 0, 0);
-        left.Place(stats, row: 3);
+        // Leave the projecting edge of the wax seal inside the scrollable clip.
+        var scroll = Scroll(list);
+        scroll.Margin = new Thickness(-12, 0, 0, 8);
+        left.Place(scroll, row: 2);
+        stats = Text("", 19);
+        stats.Margin = new Thickness(0, 11, 0, 0);
+        stats.TextAlignment = TextAlignment.Center;
+        var end = new StackPanel();
+        end.Children.Add(DoubleRule());
+        end.Children.Add(stats);
+        left.Place(end, row: 3);
         for (int n = 0; n < entries.Length; n++) {
             int item = n;
             var b = Link(new StackPanel(), entries[n].Info.CampaignTime + " " + entries[n].Heading, () => Select(item));
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            b.Padding = new Thickness(12, 12, 12, 13);
-            b.BorderBrush = Hairline;
-            b.BorderThickness = new Thickness(0, 1, 0, 0);
+            b.Classes.Add("choice");
             buttons.Add(b);
             list.Children.Add(b);
         }
-        list.Children.Add(Rule());
+        var lastLine = Rule();
+        lastLine.Margin = new Thickness(12, 0, 0, 0);
+        list.Children.Add(lastLine);
         Select(entries.Length - 1);
+    }
+
+    static Control EntryLabel(Entry entry, bool active, bool dates)
+    {
+        var row = Ink.Grid();
+        var panel = new StackPanel { Margin = new Thickness(40, 11, 3, 11) };
+        var selected = Brush.Parse("#6E1A10");
+        var clock = Caps((dates ? Entry.Date(entry.Info) + "   " : "") + entry.Info.CampaignTime,
+            active ? selected : Wine, 16, 1);
+        clock.FontFeatures = [FontFeature.Parse("lnum")];
+        panel.Children.Add(clock);
+        panel.Children.Add(Text(entry.Heading, 21, active ? selected : Blue, true, 26.5));
+        var rule = new Border { Margin = new Thickness(12, 0, 0, 0), Child = panel,
+            BorderThickness = new Thickness(0, 1, 0, 0), BorderBrush = Hairline };
+        row.Place(rule);
+        if (active) {
+            rule.Background = new LinearGradientBrush {
+                StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                GradientStops = [new(Colors.Transparent, 0), new(Color.Parse("#40A86120"), .5), new(Colors.Transparent, 1)]
+            };
+            row.Place(new Image { Source = BookArt.Seal, Width = 36, Height = 36, Margin = new Thickness(2,3,0,0),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center });
+        }
+        return row;
     }
 
     void Select(int selected)
@@ -290,18 +336,7 @@ sealed partial class JournalWindow : Window
         stats.Text = $"Level {s.Level}   ·   {s.Experience} XP\nHealth   {s.Health:0.##} / {s.MaxHealth}";
         bool dates = journal.Entries[0].Info.CampaignDate != journal.Entries[^1].Info.CampaignDate;
         for (int i = 0; i < buttons.Count; i++) {
-            var entry = journal.Entries[i];
-            bool active = i == selected;
-            var stack = new StackPanel { Spacing = 5 };
-            stack.Children.Add(Caps((dates ? Entry.Date(entry.Info) + "   " : "") + entry.Info.CampaignTime,
-                active ? Brush.Parse("#FFDDA3") : Wine, spacing: 1));
-            stack.Children.Add(Text(entry.Heading, 20, active ? Brush.Parse("#FFF3DB") : Brown, true, 25));
-            buttons[i].Background = active ? new LinearGradientBrush {
-                StartPoint = RelativePoint.TopLeft, EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                GradientStops = [new GradientStop(Color.Parse("#ED832E20"), 0),
-                    new GradientStop(Color.Parse("#DA862D20"), .90), new GradientStop(Color.Parse("#B0862D20"), 1)]
-            } : Brushes.Transparent;
-            buttons[i].Content = stack;
+            buttons[i].Content = EntryLabel(journal.Entries[i], i == selected, dates);
         }
         var button = buttons[index];
         Dispatcher.UIThread.Post(() => button.BringIntoView(), DispatcherPriority.Loaded);
@@ -314,12 +349,8 @@ sealed partial class JournalWindow : Window
     void RenderPage()
     {
         if (journal == null || journal.Entries.Length == 0) return;
-        for (int i = 0; i < sections.Count; i++) {
-            var (button, text, star) = sections[i];
-            star.IsVisible = i == tab;
-            button.BorderBrush = i == tab ? Brush.Parse("#D7AC68") : Brushes.Transparent;
-            text.Foreground = Brush.Parse(i == tab ? "#FFE5AC" : "#D9C5A9");
-        }
+        for (int i = 0; i < sections.Count; i++)
+            sections[i].Classes.Set("selected", i == tab);
         article.Content = Pages.Render(journal.Entries, index, tab, titleSize);
         article.ScrollToHome();
     }

@@ -10,7 +10,12 @@ public sealed partial class App : Application
     public static void Main(string[] args) => AppBuilder.Configure<App>()
         .UseWin32().UseSkia().UseHarfBuzz().StartWithClassicDesktopLifetime(args);
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Resources["RaisedKey"] = new Avalonia.Media.ImageBrush(BookArt.Raised) { Stretch = Avalonia.Media.Stretch.Fill };
+        Resources["PressedKey"] = new Avalonia.Media.ImageBrush(BookArt.Pressed) { Stretch = Avalonia.Media.Stretch.Fill };
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

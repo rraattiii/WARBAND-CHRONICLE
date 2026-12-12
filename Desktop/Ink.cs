@@ -11,10 +11,10 @@ namespace WarbandChronicle;
 static class Ink
 {
     public static readonly FontFamily Book = new("avares://WarbandChronicle/Assets#Alegreya");
-    public static readonly FontFamily Sans = new("Arial");
     static readonly FontFamily Semibold = new("avares://WarbandChronicle/Assets#Chronicle Semibold");
-    public static readonly IBrush Brown = Brush.Parse("#35251A"), Wine = Brush.Parse("#832E20"),
-        Blue = Brush.Parse("#274968"), Gold = Brush.Parse("#E7D2A3"), Hairline = Brush.Parse("#8091713D");
+    public static readonly IBrush Brown = Brush.Parse("#321E0E"), Wine = Brush.Parse("#832E20"),
+        Blue = Brush.Parse("#273D52"), Gold = Brush.Parse("#F1D6A0"), Hairline = Brush.Parse("#73825628");
+    static readonly FontFeatureCollection Figures = [FontFeature.Parse("lnum"), FontFeature.Parse("tnum")];
 
     public static TextBlock Text(string value, double size = 20, IBrush? color = null, bool strong = false,
                                  double? height = null) => new() {
@@ -22,13 +22,32 @@ static class Ink
         LineHeight = height ?? size * 1.4, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
     };
 
-    public static TextBlock Caps(string value, IBrush? color = null, double size = 12, double spacing = 1.6)
+    public static TextBlock Caps(string value, IBrush? color = null, double size = 19, double spacing = .3)
     {
-        var t = Text(value.ToUpperInvariant(), size, color ?? Wine, height: size + 3);
-        t.FontFamily = Sans;
-        t.FontWeight = FontWeight.Bold;
+        var t = Text("", size, color ?? Wine, true, size * 1.36);
         t.LetterSpacing = spacing;
+        // Retain full-size capitals even on systems without an OpenType small-caps face.
+        for (int i = 0; i < value.Length;) {
+            bool lower = char.IsLower(value[i]);
+            int end = i + 1;
+            while (end < value.Length && char.IsLower(value[end]) == lower) end++;
+            t.Inlines!.Add(new Run(value[i..end].ToUpperInvariant()) { FontSize = lower ? size * .78 : size });
+            i = end;
+        }
         return t;
+    }
+
+    public static Button MetalKey(string title, Action click, double size = 22)
+    {
+        var caption = Text(title, size, strong: true);
+        caption.ClearValue(TextBlock.ForegroundProperty);
+        caption.LetterSpacing = .4;
+        caption.TextAlignment = TextAlignment.Center;
+        var button = Link(caption, title, click);
+        button.Classes.Add("key");
+        button.Width = size == 22 ? 198 : 162;
+        button.Height = size == 22 ? 56 : 48;
+        return button;
     }
 
     public static Button Link(Control content, string label, Action action)
@@ -45,7 +64,7 @@ static class Ink
         t.LetterSpacing = -.9;
         t.Inlines!.Add(new Run(title[..1]) { Foreground = Wine });
         t.Inlines.Add(new Run(title[1..]));
-        t.Margin = new Thickness(0, 10, 0, 14);
+        t.Margin = new Thickness(0, 5, 0, 13);
         return t;
     }
 
@@ -67,38 +86,42 @@ static class Ink
 
     public static Border Rule() => new() { Height = 1, Background = Hairline, VerticalAlignment = VerticalAlignment.Center };
 
+    public static Border DoubleRule() => new() {
+        Height = 3, BorderBrush = Brush.Parse("#99805224"), BorderThickness = new Thickness(0, 1, 0, 1),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
     public static Grid Flourish()
     {
         var grid = Grid("*,Auto,*");
-        grid.Margin = new Thickness(0, 20, 0, 14);
-        grid.Place(Rule());
+        grid.Margin = new Thickness(0, 14, 0, 6);
+        grid.Place(DoubleRule());
         var flower = Text("✥", 18, Brush.Parse("#885226"), height: 24);
         flower.FontFamily = new FontFamily("Segoe UI Symbol");
         flower.Margin = new Thickness(12, 0);
         grid.Place(flower, 1);
-        grid.Place(Rule(), 2);
+        grid.Place(DoubleRule(), 2);
         return grid;
     }
 
     public static StackPanel Table(string[] headings, IEnumerable<string[]> records)
     {
         var panel = new StackPanel();
-        string widths = headings.Length switch { 4 => "46*,16*,16*,22*", 3 => "49*,18*,33*", _ => "*,*" };
+        string widths = headings.Length switch { 4 => "46*,16*,15*,23*", 3 => "49*,18*,33*", _ => "*,*" };
         void Row(string[] cells, bool header)
         {
             var row = Grid(widths);
             for (int i = 0; i < cells.Length; i++) {
                 bool final = i == cells.Length - 1;
-                var t = header ? Caps(cells[i], Brush.Parse("#76512E"), 11, 1) :
-                    Text(cells[i], 16, final ? Blue : Brown, height: 18);
-                t.FontFamily = Sans;
-                t.FontWeight = header || final ? FontWeight.Bold : FontWeight.Normal;
+                var t = header ? Caps(cells[i], Brush.Parse("#6A321E")) :
+                    Text(cells[i], 19, final ? Blue : Brown, final, 26);
+                if (!header) t.FontFeatures = Figures;
                 t.TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right;
-                t.Margin = new Thickness(3, 10, 3, 11);
+                t.Margin = new Thickness(4, 7);
                 row.Place(t, i);
             }
             panel.Children.Add(row);
-            panel.Children.Add(Rule());
+            panel.Children.Add(header ? DoubleRule() : Rule());
         }
         Row(headings, true);
         foreach (var row in records) Row(row, false);
