@@ -34,10 +34,12 @@ sealed partial class JournalWindow : Window
     double titleSize = 46;
 
     bool startInRegister;
+    readonly bool example;
 
-    public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false)
+    public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false, bool example = false)
     {
         this.profile = profile;
+        this.example = example;
         local = new(profile);
         options = local.Load(out damagedSettings);
         startInRegister = settlements;
@@ -45,7 +47,7 @@ sealed partial class JournalWindow : Window
         Closed += (_, _) => { closed = true; tray?.Dispose(); ReleaseAtlas(); };
         Closing += OnClosing;
         Icon = Crest();
-        Title = "Warband Chronicle";
+        Title = example ? Example.Title : "Warband Chronicle";
         Width = 1366;
         Height = 768;
         MinWidth = 760;
@@ -62,7 +64,7 @@ sealed partial class JournalWindow : Window
         pages.Place(left);
         pages.Place(right, 1);
         frame.Place(BookCover(pages), row: 1);
-        footer.Children.Add(MetalKey("Import Save", Import));
+        footer.Children.Add(example ? MetalKey("Leave example", () => Close()) : MetalKey("Import Save", Import));
         foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Realm", "Quests" }) {
             int number = sections.Count;
             var button = MetalKey(name, () => { tab = number; section = 0; RenderPage(); });
@@ -172,13 +174,13 @@ sealed partial class JournalWindow : Window
         return cover;
     }
 
-    static Grid Header()
+    Grid Header()
     {
         var header = Ink.Grid("*,Auto,*");
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13,
             VerticalAlignment = VerticalAlignment.Center,
             Effect = new DropShadowEffect { OffsetX = 1, OffsetY = 2, BlurRadius = 3 } };
-        if (BookArt.LocalLogo() is { } logo)
+        if (!example && BookArt.LocalLogo() is { } logo)
             brand.Children.Add(new Image { Source = logo, Width = 186, Height = 54, Stretch = Stretch.Uniform });
         else {
             brand.Children.Add(BookArt.Crest());
@@ -277,13 +279,20 @@ sealed partial class JournalWindow : Window
             intro.Children.Add(Heading("Warband Chronicle", titleSize));
             intro.Children.Add(Text(first ? "Choose a Native save to begin your journal. Chronicle looks for the game files and keeps your records on this computer." :
                 chooseBranch ? "Choose a timeline to follow one course of the campaign." : "Choose a campaign to open its journal."));
+            if(first) {
+                intro.Children.Add(Text("Your original saves stay untouched. Automatic recording and backups are optional.",19,Wine));
+                intro.Children.Add(Flourish());
+                intro.Children.Add(Dialogs.ActionButton("Find my saves",DiscoverSaves));
+                intro.Children.Add(Dialogs.ActionButton("Explore a fictional campaign",Explore));
+                intro.Children.Add(Dialogs.ActionButton("Settings",Settings));
+            }
             article.Content = intro;
             return;
         }
 
         var heading = new StackPanel();
         var campaign = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        var caption = Caps("Native campaign  ▾");
+        var caption = Caps(example ? "Fictional example" : "Native campaign  ▾");
         caption.TextAlignment = TextAlignment.Center;
         campaign.Children.Add(caption);
         player = Text(entries[^1].Info.Player, 34, strong: true);

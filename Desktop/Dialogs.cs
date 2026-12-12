@@ -100,6 +100,11 @@ static class Dialogs
         var window = new Window();
         var body = new StackPanel { Spacing = 12 };
         body.Children.Add(Text("Warband Chronicle is an unofficial companion for offline use. Any custom title art belongs to its owners.", 19));
+        body.Children.Add(Text("Strelok  ·  Version " + typeof(App).Assembly.GetName().Version?.ToString(3) + " beta 1",18,Wine,true));
+        body.Children.Add(Text("Project and issue tracker",19,Blue,true));
+        body.Children.Add(new SelectableTextBlock { Text = "https://github.com/rraattiii/WARBAND-CHRONICLE", FontSize = 17 });
+        body.Children.Add(Text("Warband Chronicle is free. Support for future projects is optional.",18));
+        body.Children.Add(new SelectableTextBlock { Text = "https://www.patreon.com/cw/Strelok933", FontSize = 17 });
         foreach (var file in new[] { "SOURCES.md", "OFL.txt" }) {
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", file);
             string credit = File.Exists(path) ? await File.ReadAllTextAsync(path) : $"{file} is missing.";
@@ -135,7 +140,7 @@ sealed class ImportWindow : Window
             var found = WarbandFolders.Discover();
             return new WarbandFolders(options.Saves ?? found.Saves, options.Module ?? found.Module);
         });
-        if (candidate != null) { path = candidate; fileName.Text = "Captured " + Path.GetFileName(path)[..4] + " · needs review"; }
+        if (candidate != null) { path = candidate; fileName.Text = Path.GetFileName(path); }
         fields.Children.Add(Picker("Select save", fileName, PickFile));
         fields.Children.Add(Picker("Native folder", folderName, PickFolder));
         fields.Children.Add(Text("Chronicle reads a private copy. Your original save stays untouched.", 17, Blue));

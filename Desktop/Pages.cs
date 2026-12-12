@@ -128,8 +128,8 @@ static class Pages
             string? previous = null;
             if (q.Finished && q.Objective == null) {
                 for (int i = index - 1; i >= 0; i--) {
-                    var old = entries[i].Save.QuestStates[q.QuestId];
-                    if (old.Id != q.Id || (old.State != "active" && old.State != q.State)) break;
+                    var old = entries[i].Save.QuestStates.FirstOrDefault(x => x.QuestId == q.QuestId);
+                    if (old == null || old.Id != q.Id || (old.State != "active" && old.State != q.State)) break;
                     if (old.Objective != null) { previous = old.Objective; break; }
                 }
             }

@@ -30,7 +30,7 @@ sealed partial class JournalWindow
                 var result = await Task.Run(() => {
                     using var store = new HistoryStore(profile);
                     var sheets = Sheet.Read(store, selected.Entries.Select(e => e.Save));
-                    var file = !options.PlainMap && (options.Module ?? WarbandFolders.Discover().Module) is string module ? Path.Join(module, "map.txt") : null;
+                    var file = !example && !options.PlainMap && (options.Module ?? WarbandFolders.Discover().Module) is string module ? Path.Join(module, "map.txt") : null;
                     var relief = new Relief(file, sheets.FirstOrDefault(s => s.Locations.Any(Relief.Located)));
                     try {
                         relief.Draw(sheets[start]);
