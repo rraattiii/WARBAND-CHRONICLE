@@ -7,17 +7,26 @@ namespace WarbandChronicle;
 
 static class Pages
 {
-    public static Control Render(Entry[] entries, int index, int tab, double titleSize)
+    public static Control Render(Entry[] entries, int index, int tab, double titleSize,
+                                 int section, Action<int> choose)
     {
         var entry = entries[index];
         var page = new StackPanel();
         var s = entry.Info;
         page.Children.Add(Caps($"{Date(s)}   ✦   {s.CampaignTime}"));
-        string title = tab switch { 1 => "Company roll", 2 => "Quest journal", _ => entry.Heading };
+        if (tab == 1) {
+            CharacterPage.Draw(page, entries, index, titleSize, section, choose);
+            return page;
+        }
+        if (tab == 3) {
+            TreasuryPage.Draw(page, entries, index, titleSize, section, choose);
+            return page;
+        }
+        string title = tab switch { 2 => "Company roll", 4 => "Quest journal", _ => entry.Heading };
         page.Children.Add(Heading(title, titleSize));
         switch (tab) {
-            case 1: Army(page, entry); break;
-            case 2: Quests(page, entries, index); break;
+            case 2: Army(page, entry); break;
+            case 4: Quests(page, entries, index); break;
             default: Chronicle(page, entry); break;
         }
         return page;

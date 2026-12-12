@@ -14,7 +14,7 @@ static class Ink
     static readonly FontFamily Semibold = new("avares://WarbandChronicle/Assets#Chronicle Semibold");
     public static readonly IBrush Brown = Brush.Parse("#321E0E"), Wine = Brush.Parse("#832E20"),
         Blue = Brush.Parse("#273D52"), Gold = Brush.Parse("#F1D6A0"), Hairline = Brush.Parse("#73825628");
-    static readonly FontFeatureCollection Figures = [FontFeature.Parse("lnum"), FontFeature.Parse("tnum")];
+    public static readonly FontFeatureCollection Figures = [FontFeature.Parse("lnum"), FontFeature.Parse("tnum")];
 
     public static TextBlock Text(string value, double size = 20, IBrush? color = null, bool strong = false,
                                  double? height = null) => new() {
@@ -104,10 +104,27 @@ static class Ink
         return grid;
     }
 
-    public static StackPanel Table(string[] headings, IEnumerable<string[]> records)
+    public static StackPanel Sections(string[] names, int selected, Action<int> choose)
+    {
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14,
+            VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < names.Length; i++) {
+            int item = i;
+            if (i > 0) strip.Children.Add(Text("✦", 12, Wine));
+            var title = Text(names[i], 20, i == selected ? Wine : Blue, true);
+            if (i == selected) title.TextDecorations = TextDecorations.Underline;
+            strip.Children.Add(Link(title, names[i], () => choose(item)));
+        }
+        return strip;
+    }
+
+    public static string Signed(long? value) => value?.ToString("+0;−0;0") ?? "—";
+
+    public static StackPanel Table(string[] headings, IEnumerable<string[]> records, string? widths = null,
+                                   double padding = 7)
     {
         var panel = new StackPanel();
-        string widths = headings.Length switch { 4 => "46*,16*,15*,23*", 3 => "49*,18*,33*", _ => "*,*" };
+        widths ??= headings.Length switch { 4 => "46*,16*,15*,23*", 3 => "49*,18*,33*", _ => "*,*" };
         void Row(string[] cells, bool header)
         {
             var row = Grid(widths);
@@ -117,7 +134,7 @@ static class Ink
                     Text(cells[i], 19, final ? Blue : Brown, final, 26);
                 if (!header) t.FontFeatures = Figures;
                 t.TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right;
-                t.Margin = new Thickness(4, 7);
+                t.Margin = new Thickness(4, padding);
                 row.Place(t, i);
             }
             panel.Children.Add(row);

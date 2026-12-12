@@ -28,7 +28,7 @@ sealed partial class JournalWindow : Window
     readonly List<Button> buttons = [];
     readonly List<Button> sections = [];
     Journal? journal;
-    int index, tab;
+    int index, tab, section;
     double titleSize = 46;
 
     public JournalWindow(string? profile)
@@ -52,9 +52,9 @@ sealed partial class JournalWindow : Window
         pages.Place(right, 1);
         frame.Place(BookCover(pages), row: 1);
         footer.Children.Add(MetalKey("Import Save", Import));
-        foreach (var name in new[] { "Chronicle", "Army", "Quests" }) {
+        foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Quests" }) {
             int number = sections.Count;
-            var button = MetalKey(name, () => { tab = number; RenderPage(); });
+            var button = MetalKey(name, () => { tab = number; section = 0; RenderPage(); });
             nav.Children.Add(button);
             sections.Add(button);
         }
@@ -105,7 +105,7 @@ sealed partial class JournalWindow : Window
         left.Margin = new Thickness(spread * .32 * .09, compact ? 20 : 30);
         right.Margin = new Thickness(spread * .68 * .07, compact ? 22 : 34, spread * .68 * .17, compact ? 18 : 26);
         foreach (var button in footer.Children.OfType<Button>().Concat(sections))
-            button.Width = Math.Clamp(layout.Width * .14, 145, 210) + 6;
+            button.Width = Math.Min(202, (frame.Width - 60) / 7);
         double next = Math.Clamp(layout.Width * .035, 34, 56);
         if (Math.Abs(next - titleSize) > .5) {
             titleSize = next;
@@ -180,7 +180,7 @@ sealed partial class JournalWindow : Window
     Button Step(string name, int direction) =>
         Link(Text(name, 19, Wine, true), name, () => Select(index + direction));
 
-    async Task Load(string? label, long? tip = null)
+    async Task Load(string? label, long? tip = null, int? position = null)
     {
         frame.IsEnabled = false;
         try {
@@ -191,7 +191,7 @@ sealed partial class JournalWindow : Window
                 else if (journal != null) return;
             }
             journal = data;
-            ShowJournal();
+            ShowJournal(position);
         } catch (Exception e) {
             await Dialogs.Message(this, "Cannot open history", e.Message);
         } finally {
@@ -219,10 +219,16 @@ sealed partial class JournalWindow : Window
         var result = await new ImportWindow(profile, journal).ShowDialog<ImportResult?>(this);
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
+        else if (result.CharacterUpdated == true) {
+            if (journal.Label == result.Campaign && journal.Entries.Length > 0)
+                await Load(journal.Label, journal.Entries[^1].Info.Id, index);
+            await Dialogs.Message(this, "Character details restored",
+                $"Filled missing character details for entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
+        }
         else await Dialogs.Message(this, "Already recorded", $"This save is already entry #{result.SnapshotId} in {result.Campaign}. The timeline is unchanged.");
     }
 
-    void ShowJournal()
+    void ShowJournal(int? position = null)
     {
         if (journal == null) return;
         left.Children.Clear();
@@ -299,7 +305,7 @@ sealed partial class JournalWindow : Window
         var lastLine = Rule();
         lastLine.Margin = new Thickness(12, 0, 0, 0);
         list.Children.Add(lastLine);
-        Select(entries.Length - 1);
+        Select(position ?? entries.Length - 1);
     }
 
     static Control EntryLabel(Entry entry, bool active, bool dates)
@@ -351,7 +357,8 @@ sealed partial class JournalWindow : Window
         if (journal == null || journal.Entries.Length == 0) return;
         for (int i = 0; i < sections.Count; i++)
             sections[i].Classes.Set("selected", i == tab);
-        article.Content = Pages.Render(journal.Entries, index, tab, titleSize);
+        article.Content = Pages.Render(journal.Entries, index, tab, titleSize, section,
+            choice => { section = choice; RenderPage(); });
         article.ScrollToHome();
     }
 }

@@ -102,7 +102,7 @@ sealed class ImportWindow : Window
     readonly string? profile;
     readonly Journal journal;
     readonly StackPanel fields = new() { Spacing = 10 };
-    readonly RadioButton create = new(), append = new(), branch = new();
+    readonly RadioButton create = new(), append = new(), branch = new(), restore = new();
     readonly TextBlock parentChoice = Text("Choose the preceding save  ▾", 18, Blue, true);
     readonly TextBox label = new() { PlaceholderText = "New campaign label", Classes = { "parchment" } };
     readonly TextBlock fileName = Text("Choose a .sav file", 18);
@@ -147,6 +147,7 @@ sealed class ImportWindow : Window
         if (journal.Label != null) {
             Option(append, $"Continue campaign “{journal.Label}”");
             Option(branch, "Start a new timeline");
+            Option(restore, "Restore missing details for an exact match only");
         }
         Option(create, "Begin a new campaign");
         fields.Children.Add(parentButton);
@@ -157,7 +158,7 @@ sealed class ImportWindow : Window
         actions.Children.Add(Dialogs.ActionButton("Import Save", Submit));
         actions.Children.Add(Dialogs.ActionButton("Cancel", () => Close()));
         fields.Children.Add(actions);
-        Dialogs.Setup(this, "Import a Native save", fields, 552);
+        Dialogs.Setup(this, "Import a Native save", fields, journal.Label == null ? 552 : 598);
         Closing += (_, e) => e.Cancel = busy;
     }
 
@@ -205,6 +206,7 @@ sealed class ImportWindow : Window
             return;
         }
         bool newCampaign = create.IsChecked == true, continuing = append.IsChecked == true;
+        bool reprocess = restore.IsChecked == true;
         if (continuing && parent == null) {
             status.Text = "Choose the actual parent save, or start a separate timeline.";
             return;
@@ -216,7 +218,7 @@ sealed class ImportWindow : Window
         fields.IsEnabled = false;
         status.Text = "Reading the save…";
         try {
-            var result = await Task.Run(() => Journal.Import(profile, campaign, path, native, parentId, newCampaign));
+            var result = await Task.Run(() => Journal.Import(profile, campaign, path, native, parentId, newCampaign, reprocess));
             busy = false;
             Close(result);
         } catch (Exception e) {

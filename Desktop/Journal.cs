@@ -6,11 +6,11 @@ record Journal(string? Label, List<CampaignInfo> Campaigns, List<SnapshotInfo> R
                SnapshotInfo[] Tips, Entry[] Entries)
 {
     public static ImportResult Import(string? profile, string campaign, string path, string native,
-                                      long? parentId, bool create)
+                                      long? parentId, bool create, bool reprocess = false)
     {
         var save = SaveParser.Read(path, native, out var hash);
         using var store = new HistoryStore(profile);
-        return store.Import(campaign, save, hash, parentId, !create && parentId == null, create);
+        return store.Import(campaign, save, hash, parentId, !create && parentId == null && !reprocess, create, reprocess);
     }
 
     public static Journal Read(string? profile, string? label = null, long? tip = null)
@@ -44,6 +44,8 @@ sealed class Entry(Snapshot save, Snapshot? parent)
     public Snapshot Save { get; } = save;
     public Snapshot? Parent { get; } = parent;
     public SnapshotInfo Info => Save.Info;
+    public List<CharacterChange> Progression { get; } = parent == null ? [] :
+        SnapshotChanges.Character(parent, save);
     public StackChange[] Troops { get; } = parent == null ? [] :
         SnapshotChanges.Roster(parent.Stacks, save.Stacks).ToArray();
     public QuestChange[] Quests { get; } = parent == null ? [] :
