@@ -140,14 +140,14 @@ sealed partial class JournalWindow
             var d = new Window();
             var p = new StackPanel {Spacing=10};
             Setup(d,"Recovery copies",p,560);
-            p.Children.Add(Text($"{entries.Length} copies · {entries.Sum(x=>x.Record?.Size??0)/1048576d:N1} MiB",20,Wine,true));
+            p.Children.Add(Text($"{JournalText.Count(entries.Length,"copy","copies")} · {entries.Sum(x=>x.Record?.Size??0)/1048576d:N1} MiB",20,Wine,true));
             p.Children.Add(Text("History alone cannot restore a save. Export a verified copy to a separate folder before moving it into a free game slot.",18));
             p.Children.Add(ActionButton("Backup settings",()=>{ d.Close(); Settings(); }));
             if (Directory.Exists(shelf.Folder)) p.Children.Add(ActionButton("Open backup folder",()=> {
                 try { OpenDirectory(shelf.Folder); } catch { d.Close(); }
             }));
             foreach (var item in entries) {
-                string title = item.Record is {} r ? $"{r.Campaign} · {r.Player} · {r.Day} {r.Time} · {r.Size/1048576d:N1} MiB" : "Unreadable entry";
+                string title = item.Record is {} r ? $"{r.Campaign} · {r.Player} · {r.Day} {r.Time} · {r.Size/1048576d:N1} MiB · {item.Status}" : "Unreadable entry";
                 p.Children.Add(Rule());
                 p.Children.Add(Link(Text(title + (item.Protected ? " · protected" : "") + "  ›",19,Blue,true), title, () => {
                     d.Close(); ReviewCopy(shelf,item);

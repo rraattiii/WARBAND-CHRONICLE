@@ -5,7 +5,7 @@ record BackupEntry(string File, BackupRecord? Record, string Status, bool Protec
 sealed class BackupShelf(LocalFiles local, Preferences settings)
 {
     static readonly object gate = new();
-    public string Folder => Path.Join(settings.Destination ?? local.DefaultBackups, "Chronicle-Recovery");
+    public string Folder => Path.GetFullPath(Path.Join(settings.Destination ?? local.DefaultBackups, "Chronicle-Recovery"));
     string Receipts => Path.Join(local.Home,"Receipts");
 
     static void CheckPath(string folder)
@@ -47,7 +47,8 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
                 r.Hash is not { Length: 64 } || !r.Hash.All(char.IsAsciiHexDigit)) throw new InvalidDataException();
             var receipt = Receipt(file);
             var proof = File.Exists(receipt) ? LocalFiles.Read<Proof>(receipt) : null;
-            bool ours = proof != null && proof.PathName == file && proof.Metadata == LocalFiles.Hash(meta);
+            bool ours = proof != null && string.Equals(Path.GetFullPath(proof.PathName),file,
+                StringComparison.OrdinalIgnoreCase) && proof.Metadata == LocalFiles.Hash(meta);
             var status = !File.Exists(file) ? "Missing" : new FileInfo(file).Length != r.Size ? "Damaged" :
                 !verify ? "Unchecked" : LocalFiles.Hash(file) == r.Hash ? "Verified" : "Damaged";
             return new(file,r,status,proof?.Protected == true,ours);
@@ -108,7 +109,8 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
     {
         lock (gate) {
             CheckFolder(Folder);
-            if (Path.GetDirectoryName(entry.File) != Folder || Path.GetExtension(entry.File) != ".sav")
+            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.File)),Folder,StringComparison.OrdinalIgnoreCase)
+                || Path.GetExtension(entry.File) != ".sav")
                 throw new InvalidDataException();
             return Inspect(Path.ChangeExtension(entry.File,null),true);
         }

@@ -131,7 +131,7 @@ using(var db = new HistoryStore(profile)) {
         return other.Import("Parallel",unrelated,otherHash,null,true).Imported;
     })));
     Check(matches.Count(x=>x)==1,"simultaneous imports");
-    var synthetic=opts with {Destination=Path.Join(local.Home,"Retention"),Keep=10};
+    var synthetic=opts with {Destination=local.Home+"/Retention",Keep=10};
     var managed=new BackupShelf(local,synthetic);
     for(int i=1;i<=13;i++){
         var path=Path.Join(local.Home,Guid.NewGuid()+".part");
