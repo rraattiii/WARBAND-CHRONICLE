@@ -71,6 +71,9 @@ sealed partial class JournalWindow : Window
         steps.Place(counter, 1);
         steps.Place(later, 2);
         right.Place(article);
+        article.SizeChanged += (_, e) => {
+            if (tab == 4) nobility?.FitDirectory(e.NewSize.Height);
+        };
         right.Place(turnPage, row: 1);
         Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
         Resize(new Size(Width, Height));
@@ -363,6 +366,7 @@ sealed partial class JournalWindow : Window
             sections[i].Classes.Set("selected", i == tab);
         if (tab == 4) {
             nobility ??= new NobilityPage(this, profile, article.ScrollToHome);
+            nobility.FitDirectory(article.Bounds.Height);
             article.Content = nobility.Body;
             nobility.Show(journal.Entries[index].Info);
         } else {

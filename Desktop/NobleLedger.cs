@@ -44,9 +44,10 @@ sealed partial class NobilityPage
     async Task Detail(int troop, string code, int version)
     {
         try {
+            long id = snapshot.Id;
             var history = await Task.Run(() => {
                 using var store = new HistoryStore(profile);
-                return store.HistoryOf(snapshot.Id, troop, code);
+                return store.HistoryOf(id, troop, code);
             });
             if (version != request) return;
             Body.Children.Clear();
@@ -81,6 +82,8 @@ sealed partial class NobilityPage
                 if (n.Renown != null) facts.Add($"Renown  {n.Renown}");
                 if (n.Controversy != null) facts.Add($"Controversy  {n.Controversy}");
                 if (n.BaseRelation != null) facts.Add($"Base relation  {Signed(n.BaseRelation)}");
+                if (n.Relation - n.BaseRelation is long adjustment && adjustment != 0)
+                    facts.Add($"Adjustment  {Signed(adjustment)}");
                 if (facts.Count != 0) Body.Children.Add(Text(string.Join("    ·    ", facts), 18));
                 if (n.Party is string party)
                     Body.Children.Add(Text(n.Captive == true ? $"Held by {party}" : $"Leads {party}", 17));

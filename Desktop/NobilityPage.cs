@@ -47,6 +47,7 @@ sealed class RegisterFilter
 sealed partial class NobilityPage(Window owner, string? profile, Action scrollHome)
 {
     const int PageSize = 7;
+    int directorySize = PageSize;
     const string Widths = "29*,29*,14*,14*,14*";
     static readonly IBrush Green = Brush.Parse("#254E2C");
     static IBrush Tone(long? value) => value switch { < 0 => Wine, > 0 => Green, _ => Brown };
@@ -60,6 +61,16 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
     (int Troop, string Code)? selected;
     public StackPanel Body { get; } = new();
     public Task Ready { get; private set; } = Task.CompletedTask;
+
+    public void FitDirectory(double height)
+    {
+        // Allow for the title, filters, header and page turn controls.
+        int capacity = Math.Clamp((int)((height - 200) / 36), PageSize, 30);
+        if (capacity == directorySize) return;
+        page = page * directorySize / capacity;
+        directorySize = capacity;
+        if (list.Parent != null) DrawRows();
+    }
 
     public void Show(SnapshotInfo info)
     {
@@ -186,7 +197,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
     {
         list.Children.Clear();
         var results = filter.Apply(register.Rows);
-        page = Math.Min(page, Math.Max(0, (results.Count - 1) / PageSize));
+        page = Math.Min(page, Math.Max(0, (results.Count - 1) / directorySize));
         var header = Grid(Widths);
         string[] headings = ["Name", "Faction", "Relation", "Change", "Renown"];
         for (int i = 0; i < headings.Length; i++) {
@@ -216,7 +227,7 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
             }));
             return;
         }
-        foreach (var row in results.Skip(page * PageSize).Take(PageSize)) {
+        foreach (var row in results.Skip(page * directorySize).Take(directorySize)) {
             var n = row.Noble;
             var cells = Grid(Widths);
             var name = OneLine(n.Name, 18, Blue, true);
@@ -237,21 +248,21 @@ sealed partial class NobilityPage(Window owner, string? profile, Action scrollHo
             list.Children.Add(open);
             list.Children.Add(Rule());
         }
-        list.Children.Add(Pager(page, results.Count, p => { page = p; DrawRows(); }));
+        list.Children.Add(Pager(page, results.Count, p => { page = p; DrawRows(); }, directorySize));
     }
 
-    static Grid Pager(int position, int count, Action<int> select)
+    static Grid Pager(int position, int count, Action<int> select, int size = PageSize)
     {
         var nav = Grid("*,Auto,*");
         nav.Margin = new Thickness(0, 7, 0, 0);
-        int start = position * PageSize;
+        int start = position * size;
         var previous = Link(Text("‹ Previous", 18, Wine, true), "Previous page", () => select(position - 1));
         var next = Link(Text("Next ›", 18, Wine, true), "Next page", () => select(position + 1));
         previous.IsEnabled = position > 0;
-        next.IsEnabled = start + PageSize < count;
+        next.IsEnabled = start + size < count;
         next.HorizontalAlignment = HorizontalAlignment.Right;
         nav.Place(previous);
-        nav.Place(Text($"{start + 1}–{Math.Min(count, start + PageSize)} of {count}", 17), 1);
+        nav.Place(Text($"{start + 1}–{Math.Min(count, start + size)} of {count}", 17), 1);
         nav.Place(next, 2);
         return nav;
     }
