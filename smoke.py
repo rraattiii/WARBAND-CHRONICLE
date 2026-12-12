@@ -338,6 +338,9 @@ with tempfile.TemporaryDirectory() as folder:
         def read(tip):
             return cli('realm', 'Politics', '--tip', tip)
 
+        def active_pairs(tip):
+            return [p for p in read(tip)['current']['pairs'] if p['active']]
+
         def events(tip):
             return [c['kind'] for span in read(tip)['history'] for c in span['changes']]
 
@@ -345,10 +348,13 @@ with tempfile.TemporaryDirectory() as folder:
         peace = record(peace_blob)
         war = record(political(-.5, -.25), peace)
         assert events(peace) == [] and events(war) == ['warBegan']
-        pair, = read(war)['current']['activePairs']
+        stored = read(war)['current']
+        assert len(stored['pairs']) == 3 and 'activePairs' not in stored
+        assert all(p['a'] < p['b'] for p in stored['pairs'])
+        pair, = active_pairs(war)
         assert pair['status'] == 'War' and [pair[k]['relation'] for k in ('forward','reverse')] == [-.5,-.25]
         truce = record(political(truce=2), war)
-        side, = read(truce)['current']['activePairs']
+        side, = active_pairs(truce)
         assert side['status'] == 'Truce' and side['forward']['truceDays'] == 2
         assert side['forward']['provocationDays'] == 4 and side['reverse']['truceDays'] == 0
         expired = record(political(days=3), truce)
@@ -356,22 +362,22 @@ with tempfile.TemporaryDirectory() as folder:
         assert events(record(political(days=1), truce))[-1] == 'truceEnded'
         for blob in (political(-.5, 0), political(float('nan')), political(-.001, -.001), political(short=True)):
             unknown = record(blob, war)
-            assert read(unknown)['current']['activePairs'][0]['status'] == 'Unknown'
+            assert active_pairs(unknown)[0]['status'] == 'Unknown'
             assert events(unknown) == ['warBegan']
         court = record(political(name='New', leader=4, marshal=5, player=True), peace)
         current = read(court)['current']
-        assert current['affiliation'] == 'Crown' and len(current['directory']) == 3
-        assert current['directory'][1]['renamed'] and current['directory'][1]['colour'] == 0xffaa1100
+        assert current['affiliation'] == 'Crown' and sum(k['listed'] for k in current['kingdoms']) == 3
+        assert current['kingdoms'][1]['renamed'] and current['kingdoms'][1]['colour'] == 0xffaa1100
         assert set(events(court)) == {'playerKingdomAppeared','renamed','leaderChanged','marshalChanged','playerFactionChanged'}
         assert events(record(political(lord=3), peace)) == ['allegianceChanged']
         defeated = record(political(state=1), peace)
-        assert not read(defeated)['current']['activePairs'] and events(defeated) == ['kingdomInactive']
+        assert not active_pairs(defeated) and events(defeated) == ['kingdomInactive']
         assert events(record(political(days=4), defeated)) == ['kingdomInactive','kingdomActive']
         missing = record(political(lord=999, membership=999, leader=999), peace)
         assert not events(missing) and 'affiliation' not in read(missing)['current']
         table('factions', [*codes[:3], 'fac_civilian', codes[4]])
         absent = record(political(-.5, -.5, days=5), peace)
-        assert not events(absent) and len(read(absent)['current']['directory']) == 1
+        assert not events(absent) and sum(k['listed'] for k in read(absent)['current']['kingdoms']) == 1
         table('factions', codes)
         assert b'--tip' in cli('realm', 'Politics', code=1)
         assert 'politics' not in cli('compare', war, court)

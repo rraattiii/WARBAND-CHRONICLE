@@ -181,13 +181,14 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome)
     void Details(Kingdom k)
     {
         var state = realm!;
-        Title(k.Name, Link(Text("‹ Kingdoms", 19, Blue, true), "Back to kingdoms", () => { selected = null; Draw(); }));
+        Title(string.IsNullOrWhiteSpace(k.Name) ? "Unknown kingdom" : k.Name, Link(Text("‹ Kingdoms", 19, Blue, true), "Back to kingdoms", () => { selected = null; Draw(); }));
         var intro = Grid("*,Auto");
         intro.Place(Banner(k, state.PlayerRules(k) ? "Your kingdom" : k.Status));
         int count = state.ActiveCount(k.Id);
         string roll = $"{count} active nobles";
-        intro.Place(state.Members.Any(m => m.FactionId == k.Id)
-            ? Link(Text(roll + "    ·    View register ›", 19, Blue, true), "View register", () => Open(2, k.Id))
+        int total = state.Members.Count(m => m.FactionId == k.Id);
+        intro.Place(total > 0
+            ? Link(Text(roll + $"    ·    View all {total} nobles ›", 19, Blue, true), "View register", () => Open(2, k.Id))
             : Text(roll, 19), 1);
         Body.Children.Add(intro);
         Body.Children.Add(DoubleRule());

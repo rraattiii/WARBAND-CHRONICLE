@@ -1,8 +1,11 @@
+using System.Text.Json.Serialization;
+
 record Kingdom(int Id, string Code, string Name, uint Colour, bool Renamed, long? State,
                long? Leader, long? Marshal)
 {
     public const string Supporters = "fac_player_supporters_faction";
     public bool IsSupporters => Code == Supporters;
+    public bool Listed => !IsSupporters || State != 2;
     public bool? Active => State switch { 0 => true, 1 or 2 or 3 or 4 => false, _ => null };
     public string Status => State switch {
         0 => "Active", 1 => "Defeated", 2 => "Inactive", 3 => "Inactive rebellion",
@@ -42,7 +45,10 @@ record RealmState(int? PlayerFaction, string Player, Kingdom[] Kingdoms, Diploma
 {
     public Kingdom? Find(long? id) => Kingdoms.FirstOrDefault(k => k.Id == id);
     public string? Affiliation => PlayerFaction == 0 ? "Unaffiliated" : Find(PlayerFaction)?.Name;
-    public IEnumerable<Kingdom> Directory => Kingdoms.Where(k => !k.IsSupporters || k.State != 2);
+    // Keep a single canonical set of records in CLI output, including dormant factions.
+    [JsonIgnore]
+    public IEnumerable<Kingdom> Directory => Kingdoms.Where(k => k.Listed);
+    [JsonIgnore]
     public IEnumerable<DiplomaticPair> ActivePairs => Pairs.Where(p => p.Active);
     public int ActiveCount(int id) => Members.Count(m => m.FactionId == id && m.Active == true);
     public string? Office(Kingdom k, long? id)
