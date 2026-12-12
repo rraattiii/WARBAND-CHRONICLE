@@ -45,7 +45,12 @@ static class Dialogs
         };
     }
 
-    public static Button ActionButton(string label, Action action) => MetalKey(label, action, 18);
+    public static Button ActionButton(string label, Action action)
+    {
+        var button = MetalKey(label, action, 18);
+        button.Width = Math.Clamp(48 + label.Length * 10, 162, 332);
+        return button;
+    }
 
     public static Task Message(Window owner, string title, string message)
     {

@@ -11,7 +11,7 @@ static class Pages
                                  int section, Action<int> choose)
     {
         var entry = entries[index];
-        var page = new StackPanel();
+        var page = new StackPanel { Margin = new Thickness(0,0,16,0) };
         var s = entry.Info;
         page.Children.Add(Caps($"{Entry.Date(s)}   ✦   {s.CampaignTime}"));
         if (tab == 1) {

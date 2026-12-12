@@ -130,12 +130,13 @@ sealed partial class JournalWindow
     {
         try {
             var entries = new List<string>();
-            if (journal?.Entries.Length > 0) entries.AddRange(["Campaign records","Personal note"]);
+            if (journal?.Entries.Length > 0) entries.AddRange(["Campaign records","Personal note","Export"]);
             entries.AddRange(["Manage campaigns","Recording and review","Backups","Settings","Help","About and credits","Exit Chronicle"]);
             var choice = await Dialogs.Choose("Warband Chronicle",entries,x=>x).ShowDialog<string?>(this);
             switch (choice) {
                 case "Campaign records": Records(); break;
                 case "Personal note": Notes(); break;
+                case "Export": Export(); break;
                 case "Manage campaigns": Manage(); break;
                 case "Recording and review": RecordingMenu(); break;
                 case "Backups": Backups(); break;
