@@ -252,13 +252,28 @@ sealed class Relief : IDisposable
             recent.Add(hit);
             return hit.Image;
         }
+        using var bitmap=new SKBitmap(Width,Height,SKColorType.Bgra8888,SKAlphaType.Opaque);
+        Paint(bitmap,sheet,owners,focus);
+        var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
+            new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
+        recent.Add((key,image));
+        if(recent.Count>MaxImages) {recent[0].Image.Dispose();recent.RemoveAt(0);}
+        return image;
+    }
+
+    // The print renderer owns a separate Relief and one reusable destination.
+    // It never constructs UI bitmaps or populates the interactive cache.
+    internal void PaintPlate(SKBitmap bitmap,Sheet sheet,bool political) =>
+        Paint(bitmap,sheet,sites.Select(s=>political ? sheet.Index.GetValueOrDefault(s.Code)?.FactionId ?? -1 : -1).ToArray(),null);
+
+    void Paint(SKBitmap bitmap,Sheet sheet,int[] owners,int? focus)
+    {
         var colours=Palette(sheet.Kingdoms);
         var wash=owners.Select(id=>{
             var ink=colours.GetValueOrDefault(id,new SKColor(167,146,118));
             double alpha=id<0 ? .1 : focus==null ? .41 : focus==id ? .54 : .15;
             return new SKColor(Limit(252+(ink.Red-252)*alpha),Limit(224+(ink.Green-224)*alpha),Limit(172+(ink.Blue-172)*alpha));
         }).ToArray();
-        using var bitmap=new SKBitmap(Width,Height,SKColorType.Bgra8888,SKAlphaType.Opaque);
         Parallel.For(0,Height,new ParallelOptions {MaxDegreeOfParallelism=4}, y=>{
             for(int x=0;x<Width;x++) {
                 int i=y*Width+x, site=nearest[i];
@@ -287,11 +302,6 @@ sealed class Relief : IDisposable
             canvas.DrawBitmap(ornaments,0,0);
         }
         canvas.Flush();
-        var image=new Bitmap(PixelFormat.Bgra8888,AlphaFormat.Opaque,bitmap.GetPixels(),
-            new PixelSize(Width,Height),new Vector(96,96),bitmap.RowBytes);
-        recent.Add((key,image));
-        if(recent.Count>MaxImages) {recent[0].Image.Dispose();recent.RemoveAt(0);}
-        return image;
     }
 
     // Forest and ridge strokes are independent of the changing political wash.
