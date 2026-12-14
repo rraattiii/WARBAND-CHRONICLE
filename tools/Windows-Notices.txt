@@ -1,6 +1,6 @@
 Third-party software in the Windows build of Warband Chronicle
 
-The following components use the MIT license. See MIT.txt for the terms.
+The following components use the MIT license. See Licenses/MIT.txt.
 Avalonia and its UI, rendering and platform libraries
 Copyright 2013-2026 (c) The AvaloniaUI Project
 https://github.com/AvaloniaUI/Avalonia
@@ -16,16 +16,24 @@ https://github.com/dotnet/efcore
 .NET
 Copyright (c) .NET Foundation and Contributors
 https://github.com/dotnet/runtime
-See also DotNet-Third-Party.txt.
+See also Licenses/DotNet-Third-Party.txt.
 
 SQLitePCLRaw
 Copyright 2014-2024 SourceGear, LLC
-Apache License, Version 2.0. See Apache-2.0.txt.
+Apache License, Version 2.0. See Licenses/Apache-2.0.txt.
 https://github.com/ericsink/SQLitePCL.raw
 
-SQLite
+SQLite (public domain)
 https://www.sqlite.org/copyright.html
 
-See the accompanying license and third-party notices for ANGLE, HarfBuzzSharp
-and SkiaSharp. See Assets/SOURCES.md and Assets/OFL.txt for the art and fonts.
+ANGLE (copyright 2018 The ANGLE Project Authors)
+See Licenses/ANGLE.txt for the conditions and disclaimer.
+
+SkiaSharp and HarfBuzzSharp (including Windows native assets)
+See Licenses/SkiaSharp.txt, Licenses/HarfBuzzSharp.txt and the accompanying
+third-party notices for both libraries.
+
+Alegreya and the derived Chronicle Semibold use the SIL Open Font License
+in Assets/OFL.txt. See Assets/SOURCES.md for the original project crest,
+the CC0 parchment and the public-domain manuscript decoration.
 These notices apply to their respective components.

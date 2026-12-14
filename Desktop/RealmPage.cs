@@ -192,7 +192,9 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
     {
         var state = realm!;
         var kingdoms = state.Directory.ToArray();
-        Title("Kingdoms", Text($"{Digits(kingdoms.Count(k => k.Active == true))} active    ·    {Count(state.ActivePairs.Count(p => p.Status == "War"), "war")}", 19, Blue, true));
+        bool uncertain = state.ActivePairs.Any(p => p.Status == "Unknown");
+        string warsRecorded = Count(state.ActivePairs.Count(p => p.Status == "War"), uncertain ? "recorded war" : "war");
+        Title("Kingdoms", Text($"{Digits(kingdoms.Count(k => k.Active == true))} active    ·    {warsRecorded}", 19, Blue, true));
         if (kingdoms.Length == 0) {
             Body.Children.Add(Text("No kingdoms listed in this save."));
             return;
@@ -226,6 +228,7 @@ sealed partial class RealmPage(Window owner, string? profile, Action scrollHome,
         note.Margin = new Thickness(0, 9, 0, 0);
         Body.Children.Add(note);
         Body.Children.Add(Text("The noble count includes active rulers and lords.", 17));
+        if (uncertain) Body.Children.Add(Text("A question mark means some relations are unknown.", 17));
     }
 
     void Details(Kingdom k)

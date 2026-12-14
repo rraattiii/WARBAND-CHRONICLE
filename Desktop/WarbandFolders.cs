@@ -2,10 +2,11 @@ using Microsoft.Win32;
 
 namespace WarbandChronicle;
 
-// Hints for the two pickers only. Never pick a save or assign it to a campaign.
+// Keep ambiguity visible. Only the user can select a save or assign it to a campaign.
 sealed record WarbandFolders(string? Saves, string? Module)
 {
-    public static WarbandFolders Discover()
+    public static WarbandFolders Discover() => Search().Defaults;
+    public static Installations Search()
     {
         string? Read(string key, string value)
         {
@@ -19,7 +20,7 @@ sealed record WarbandFolders(string? Saves, string? Module)
         const string software = @"HKEY_LOCAL_MACHINE\SOFTWARE\";
         const string uninstall = @"Microsoft\Windows\CurrentVersion\Uninstall\Steam App 48700";
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        return Find(
+        return Locate(
             [Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
              Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents")],
             [Read(software + @"WOW6432Node\" + uninstall, "InstallLocation"),
@@ -53,17 +54,32 @@ sealed record WarbandFolders(string? Saves, string? Module)
 
     internal static WarbandFolders Find(IEnumerable<string?> documents, IEnumerable<string?> games,
                                          IEnumerable<string?> steamRoots)
+        => Locate(documents,games,steamRoots).Defaults;
+
+    internal static Installations Locate(IEnumerable<string?> documents, IEnumerable<string?> games,
+                                         IEnumerable<string?> steamRoots)
     {
-        string? saves = documents.Where(Local)
-            .Select(d => Path.Join(d, "Mount&Blade Warband Savegames", "Native")).FirstOrDefault(Directory.Exists);
+        static string Normal(string path)=>Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var saves = documents.Where(Local)
+            .Select(d => Path.Join(d, "Mount&Blade Warband Savegames", "Native")).Where(Directory.Exists).Select(Normal).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var steamGames = steamRoots.Where(Local).Distinct(StringComparer.OrdinalIgnoreCase)
             .SelectMany(root => Libraries(root!))
             .Select(root => Path.Join(root, "steamapps", "common", "MountBlade Warband"));
         var modules = games.Where(Local).Concat(steamGames)
-            .Select(game => Path.Join(game, "Modules", "Native"))
+            .Select(game => Path.Join(game, "Modules", "Native")).Where(Directory.Exists).Select(Normal)
             .Distinct(StringComparer.OrdinalIgnoreCase);
+        return new(saves,modules.Where(Supported).ToArray());
+    }
+
+    public static bool Supported(string dir)
+    {
         string[] required = ["module.ini", "troops.txt", "factions.txt", "quests.txt", "triggers.txt",
                              "simple_triggers.txt", "info_pages.txt", "scenes.txt", "party_templates.txt", "item_kinds1.txt"];
-        return new(saves, modules.FirstOrDefault(dir => required.All(file => File.Exists(Path.Join(dir, file)))));
+        return required.All(file => File.Exists(Path.Join(dir,file)));
     }
+}
+
+sealed record Installations(string[] Saves,string[] Modules)
+{
+    public WarbandFolders Defaults => new(Saves.Length==1?Saves[0]:null,Modules.Length==1?Modules[0]:null);
 }

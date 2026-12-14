@@ -1,0 +1,31 @@
+Warband Chronicle   |   0.9.0-beta.4
+
+Changes since beta.3
+  * Optional Patreon links on the welcome page, in the journal menu
+    and in the credits open your browser only when you choose them.
+    All campaign features remain free and work offline.
+  * The credits include a personal note from the developer.
+  * The guide now points to the public download and checksum page.
+  * Windows file properties identify Warband Chronicle, its developer
+    name and the build version. The executable remains unsigned.
+
+Changes since beta.2
+  * Recording and review now leads with the next step. Open View details
+    for the waiting list, backup checks, recording controls and settings.
+  * If a backup fails after import, history and the recovery copy have
+    distinct status. A retained copy can be retried.
+  * Opening an older recorded entry keeps later entries on its timeline.
+  * Recovery shows the exported file, the save folder when available,
+    and when to stop before replacing any files.
+  * The fictional journal shows its selected entry on first display.
+    Descriptions distinguish changes of kingdom from changes of holder.
+  * Work on startup, settings and Atlas redraws reduces repeated work.
+
+Known limits
+  * Native 1.174 single-player, Windows x64. No mod support.
+  * Unsigned portable build. Keep the original archive and checksum.
+  * The map compares available saves. Intermediate events can be missed.
+  * Faster overwrites than Chronicle can read may leave gaps. Reviewing
+    each save remains the safest option when loading earlier campaigns.
+  * This build needs further testing on other computers and alongside
+    Warband. The historical cause of some window exits remains unknown.

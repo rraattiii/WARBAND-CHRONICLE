@@ -52,13 +52,18 @@ sealed partial class ExportWindow : Window
     Bitmap? image;
     readonly List<Bitmap> plates=[];
     bool closed,ready;
-    static TextBox Field(string hint)=>new(){PlaceholderText=hint,MaxLength=100,Classes={"parchment"},FontSize=18};
+    static TextBox Field(string hint) {
+        var box=new TextBox{PlaceholderText=hint,MaxLength=100,Classes={"parchment"},FontSize=18};
+        Avalonia.Automation.AutomationProperties.SetName(box,hint);
+        return box;
+    }
     bool Book=>format==Format.Book;
     bool Pair=>format==Format.Comparison;
     string Extension=>Book?plain?"txt":"html":"png";
     CheckBox Option(StackPanel parent,string title,bool value)
     {
         var item=new CheckBox{Content=Text(title,17,Brown,true),IsChecked=value};
+        Avalonia.Automation.AutomationProperties.SetName(item,title);
         item.IsCheckedChanged+=(_,_)=>Changed();
         parent.Children.Add(item);
         return item;
@@ -69,7 +74,7 @@ sealed partial class ExportWindow : Window
         terrain=module==null || fiction?null:Path.Join(module,"map.txt");
         last=entries.Length-1;
         Title="Export your campaign";
-        Width=1070;Height=724;MinWidth=680;MinHeight=390;
+        Width=1070;Height=724;MinWidth=680;MinHeight=365;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         Background=Brush.Parse("#4e2216");FontFamily=Ink.Book;
         var page=Ink.Grid(rows:"Auto,Auto,*,Auto,Auto");
@@ -79,7 +84,7 @@ sealed partial class ExportWindow : Window
             Child=new Border {BorderBrush=Brush.Parse("#d3b37f"),BorderThickness=new Thickness(2),
                 Background=new ImageBrush(BookArt.DialogPaper){Stretch=Stretch.Fill},Child=page}
         };
-        var head=Text(Title,30,Brown,true);
+        var head=Text(fiction?"Export the fictional example":Title,30,Brown,true);
         head.HorizontalAlignment=HorizontalAlignment.Center;
         page.Place(head);
         var nav=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Spacing=8};
@@ -114,6 +119,7 @@ sealed partial class ExportWindow : Window
         output=Choice("Book format",()=>{plain=!plain;Update();});
         orientation=Choice("Picture layout",()=>{format=format==Format.Portrait?Format.Landscape:Format.Portrait;Update();});
         choices.Children.Add(description);
+        choices.Children.Add(Guide.LinkTo(this,Topic.Sharing,"Editions and privacy  ›"));
         choices.Children.Add(identity);
         name=Option(identity,"Use character name",false);
         foreach(var field in new[]{alias,title,subtitle}) {
@@ -153,6 +159,7 @@ sealed partial class ExportWindow : Window
         page.Place(actions,row:4);
         Update();
         ready=true;
+        FitWindow(this,680,365);
         Opened+=async (_,_)=>{
             if(Screens.ScreenFromWindow(this) is {} screen) {
                 Width=Math.Min(Width,screen.WorkingArea.Width/screen.Scaling-22);
@@ -160,7 +167,10 @@ sealed partial class ExportWindow : Window
             }
             await Prepare();
         };
-        KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Escape){Cancel();e.Handled=true;}};
+        KeyDown+=(_,e)=>{
+            if(e.Key==Avalonia.Input.Key.Escape){Cancel();e.Handled=true;}
+            else if(e.Key==Avalonia.Input.Key.F1){e.Handled=true;Guide.Open(this,Topic.Sharing);}
+        };
         Closed+=(_,_)=>{closed=true;active?.Cancel();Clear();};
     }
 
@@ -190,7 +200,9 @@ sealed partial class ExportWindow : Window
         campaign.IsVisible=!Pair;
         map.IsVisible=!Pair && (!Book || !plain);
         realm.IsVisible=!Pair;
-        notes.Content=Text(Book?"Include personal notes":"Last personal note (excerpt)",17,Brown,true);
+        var noteLabel=Book?"Include personal notes":"Last personal note (excerpt)";
+        notes.Content=Text(noteLabel,17,Brown,true);
+        Avalonia.Automation.AutomationProperties.SetName(notes,noteLabel);
     }
     static void Rename(Button button,string value) {
         ((TextBlock)button.Content!).Text=value;
@@ -241,11 +253,13 @@ sealed partial class ExportWindow : Window
         !Pair && campaign.IsChecked==true,stats.IsChecked==true,complete?Edition.Complete:Edition.Chronicle,
         !Book || journal.IsChecked==true,!Book || detail.IsChecked==true);
 
-    void Report(Exception e) {
+    void Report(Exception e,bool saving=false) {
         if(closed)return;
         if(e is OperationCanceledException){status.Text="Cancelled.";return;}
         new LocalFiles(profile).Log("Export",e);
-        status.Text=e switch {
+        status.Text=saving
+            ? $"Couldn’t save the {(Book?"book":"picture")}. Choose Save {Extension.ToUpperInvariant()} and try another local folder or filename."
+            : e switch {
             InvalidOperationException when Pair=>"Choose two different records with political maps.",
             InvalidDataException=>"Check the selected campaign records and try a shorter range.",
             _=>"Unable to finish. Check free space and choose a new local file or a shorter range."
@@ -323,13 +337,13 @@ sealed partial class ExportWindow : Window
             var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{
                 Title="Save to a new file",DefaultExtension=ext,SuggestedFileName="Chronicle-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+"."+ext,
                 FileTypeChoices=[new FilePickerFileType(ext.ToUpperInvariant()){Patterns=["*."+ext]}]});
-            if(file?.TryGetLocalPath() is not string path)return;
+            if(file?.TryGetLocalPath() is not string path){status.Text="Cancelled. No file was saved.";return;}
             if(!Path.GetExtension(path).Equals("."+ext,StringComparison.OrdinalIgnoreCase) || File.Exists(path) || !LocalFiles.Local(path)) {
                 status.Text="Choose a new local filename ending in ."+ext;return;
             }
             await WriteNew(path,bytes,token);
             status.Text="Saved "+Path.GetFileName(path)+".";
-        } catch(Exception e){Report(e);}
+        } catch(Exception e){Report(e,saving:true);}
         finally{Busy(false);}
     }
     internal static async Task WriteNew(string path,byte[] bytes,CancellationToken token){

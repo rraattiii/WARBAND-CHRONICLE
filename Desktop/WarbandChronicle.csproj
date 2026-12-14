@@ -2,6 +2,14 @@
   <PropertyGroup>
     <ApplicationIcon>Assets/crest.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType>
+    <AssemblyTitle>Warband Chronicle</AssemblyTitle>
+    <Product>Warband Chronicle</Product>
+    <Company>Strelok</Company>
+    <Authors>Strelok</Authors>
+    <Description>Offline campaign journal for Mount &amp; Blade: Warband Native.</Description>
+    <Copyright>Third-party copyright notices are included in the distribution.</Copyright>
+    <RepositoryUrl>https://github.com/rraattiii/WARBAND-CHRONICLE</RepositoryUrl>
+    <FileVersion>$(Version.Replace('-beta.', '.'))</FileVersion>
     <TargetFramework>net10.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -18,7 +26,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <!-- Exclude the transitive build statistics task. -->
     <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" PrivateAssets="all" ExcludeAssets="all" />
-    <AvaloniaResource Include="Assets/*.ttf;Assets/*.jpg;Assets/*.svg;Assets/*.ico" />
+    <AvaloniaResource Include="Assets/*.ttf;Assets/*.jpg;Assets/*.svg;Assets/*.ico;Assets/Guide/*.jpg" />
     <None Update="Assets/OFL.txt;Assets/SOURCES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

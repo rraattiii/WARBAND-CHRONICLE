@@ -39,39 +39,58 @@ static class SettlementText
 
     public static (string Title, string Text) News(Transfer[] changes)
     {
-        int gained = changes.Count(c => c.To == "trp_player"), lost = changes.Count(c => c.From == "trp_player");
-        if (gained + lost > 1) {
-            string line = gained == 0 ? $"We no longer hold {Count(lost, "fief")}." :
-                lost == 0 ? $"We hold {Count(gained, "new fief")}." :
-                $"We hold {Count(gained, "new fief")} and have lost {Count(lost, "fief")}.";
-            return (lost == 0 ? $"{Digits(gained)} new fiefs" : "Our fiefs", line);
+        static bool Ours(Transfer c) => c.To == "trp_player" || c.From == "trp_player";
+        var personal = changes.Where(Ours).ToArray();
+        var rule = changes.Where(c => c.Kingdom != null).OrderByDescending(Ours)
+            .ThenByDescending(c => c.Kind == "Town").ThenByDescending(c => c.Kind == "Castle").ToArray();
+        // A single transfer can change both records. Count it once, and
+        // describe changes of holder outside that group in their own right.
+        bool shared = rule.Length > 1 && rule.All(c => c.Holder != null);
+        var holdings = changes.Where(c => !Ours(c) && c.Holder != null && (!shared || c.Kingdom == null)).ToArray();
+        var lines = new List<string>();
+        string? title = null;
+        if (personal is [var fief] && fief.Kingdom != null) {
+            title = fief.To == "trp_player" ? $"We now hold {fief.Name}" : $"We no longer hold {fief.Name}";
+        } else if (personal.Length != 0) {
+            title = "Our fiefs";
+            int gained = personal.Count(c => c.To == "trp_player"), lost = personal.Length - gained;
+            if (personal is [var place])
+                lines.Add(gained == 1 ? $"We now hold {place.Name}." : $"We no longer hold {place.Name}.");
+            else {
+                if (gained > 0) lines.Add($"We hold {Number(gained)} new {(gained == 1 ? "fief" : "fiefs")}.");
+                if (lost > 0) lines.Add($"We no longer hold {Number(lost)} {(lost == 1 ? "fief" : "fiefs")}.");
+            }
         }
-        var first = changes.OrderByDescending(c => c.From == "trp_player" || c.To == "trp_player")
-            .ThenByDescending(c => c.Kingdom != null)
-            .ThenByDescending(c => c.Kind == "Town").ThenByDescending(c => c.Kind == "Castle").First();
-        if (first.To == "trp_player") return ($"We now hold {first.Name}", $"We now hold {first.Name}.");
-        if (first.From == "trp_player") return ($"We no longer hold {first.Name}", $"We no longer hold {first.Name}.");
-        if (first.Kingdom != null) {
-            string control = first.Kingdom.StartsWith("Kingdom of ", StringComparison.Ordinal)
-                ? "the " + first.Kingdom : first.Kingdom;
-            var towns = changes.Where(c => c.Kind == "Town" && c.Kingdom != null).ToArray();
-            string title = towns.Length switch {
-                0 => $"{first.Name} changed kingdoms",
-                1 => $"{towns[0].Name} changed kingdoms",
-                2 => $"{towns[0].Name} and {towns[1].Name} changed kingdoms",
-                _ => $"New rule in {towns[0].Name} and {Digits(towns.Length - 1)} other towns"
-            };
-            int total = changes.Count(c => c.Kingdom != null);
-            string news = total == 1 ? $"{first.Name} is now under the rule of {control}." :
-                $"{Count(total, "settlement")} changed kingdoms. {first.Name} is now under the rule of {control}.";
-            return (title, news);
+        if (rule.Length > 0) {
+            var first = rule[0];
+            title ??= first.Kind == "Castle" ? $"New rule at {first.Name}" : $"{first.Name} changed kingdoms";
+            int named = 1;
+            if (personal.Length == 1 && Ours(first))
+                lines.Add($"The {first.Kind.ToLowerInvariant()} came under the rule of {Country(first.Kingdom!)}.");
+            else if (rule.Length > 1 && first.Kind == "Town" && rule[1].Kind == "Town" && first.Kingdom != rule[1].Kingdom) {
+                lines.Add($"{first.Name} now belongs to {Country(first.Kingdom!)} and {rule[1].Name} to {Country(rule[1].Kingdom!)}.");
+                named++;
+            } else lines.Add($"{first.Name} now belongs to {Country(first.Kingdom!)}.");
+            int other = rule.Length - named;
+            if (other == 1) lines.Add($"{rule[named].Name} also changed allegiance.");
+            else if (other > 1) lines.Add($"{Initial(Number(other))} other settlements changed allegiance.");
         }
-        var headline = first.To != null ? $"A new holder for {first.Name}" :
-            first.Holder == "Unassigned" ? $"{first.Name} is unassigned" : $"The holder of {first.Name}";
-        return (headline, first.To != null ? $"{first.Holder} now holds {first.Name}."
-            : first.Holder == "Unassigned" ? $"{first.Name} is now unassigned."
-            : $"{first.Name} has no confirmed holder.");
+        if (holdings.Length > 0) {
+            var first = holdings[0];
+            title ??= first.To != null ? $"A new holder for {first.Name}" : $"The holding at {first.Name}";
+            lines.Add(Holder(first));
+            int other = holdings.Length - 1;
+            if (other > 0) lines.Add($"The register shows a change of holder at {Number(other)} other {(other == 1 ? "settlement" : "settlements")}.");
+        }
+        return (title ?? "The land register", lines.Count == 0 ? "The register is incomplete." : string.Join(" ", lines));
     }
+
+    static string Country(string name) => name.StartsWith("Kingdom of ", StringComparison.Ordinal) ? "the " + name
+        : name.StartsWith("The ", StringComparison.Ordinal) ? "the " + name[4..] : name;
+
+    static string Holder(Transfer item) => item.To != null ? $"{item.Holder} now holds {item.Name}."
+        : item.Holder == "Unassigned" ? $"{item.Name} is now unassigned."
+        : $"{item.Name} has no confirmed holder.";
 
     public static string Span(string day, string time, string end, string until) =>
         $"{Date(day)}   {time} – {(day == end ? "" : Date(end) + "   ")}{until}";

@@ -16,7 +16,7 @@ var folder = Directory.CreateTempSubdirectory("Chronicle-test-").FullName;
 string slot = Path.Combine(folder,"sg00.sav"), temp = Path.Join(folder,"writing.tmp");
 var opts = new Preferences(folder,args[0],Recording:true,Backups:true);
 var status = new ConcurrentQueue<string>();
-var watch = new Recorder(profile,local,opts,status.Enqueue);
+Recorder? watch=null;
 int count = 0;
 void Check(bool ok,string name) {
     if (!ok) throw new InvalidOperationException(name);
@@ -34,7 +34,8 @@ try {
     var initial = SaveParser.Read(args[1],args[0],out var firstHash);
     using (var db = new HistoryStore(profile)) {
         var first = db.Import("Test",initial,firstHash,null,false,true);
-        LocalFiles.Write(Recorder.Mapping(local,"sg00.sav"),db.Associate(first.SnapshotId,folder,"sg00.sav"));
+        opts=opts with {Follow=db.Associate(first.SnapshotId,folder,"sg00.sav"),AutoContinue=true};
+        watch=new Recorder(profile,local,opts,status.Enqueue);
     }
     File.Copy(args[1],slot);
     File.Copy(args[2],Path.Join(folder,"last_savegame_backup.sav"));
@@ -76,7 +77,7 @@ try {
     await Task.Delay(2500);
     proc.Refresh();
     Console.WriteLine($"Idle CPU {(proc.TotalProcessorTime-start).TotalMilliseconds:F1} ms / 2500, managed host WS {proc.WorkingSet64/1048576d:F1} MiB");
-} finally { await watch.DisposeAsync(); }
+} finally { if(watch!=null)await watch.DisposeAsync(); }
 File.Copy(args[4],Path.Join(folder,"sg02.sav"));
 await Task.Delay(950);
 Check(local.Pending().Count()==3,"full stop");

@@ -13,6 +13,7 @@ sealed partial class JournalWindow
     // Keep a single, branch-scoped map. A new journal also invalidates restored records.
     void ReleaseAtlas()
     {
+        atlas?.Stop();
         atlas = null;
         terrain?.Dispose();
         terrain = null;
@@ -31,10 +32,10 @@ sealed partial class JournalWindow
                     using var store = new HistoryStore(profile);
                     var sheets = Sheet.Read(store, selected.Entries.Select(e => e.Save));
                     var file = !example && !options.PlainMap && (options.Module ?? WarbandFolders.Discover().Module) is string module ? Path.Join(module, "map.txt") : null;
-                    var relief = new Relief(file, sheets.FirstOrDefault(s => s.Locations.Any(Relief.Located)));
+                    var relief = new Relief(file, sheets.FirstOrDefault(s => s.Locations.Any(Relief.Located)),example);
                     try {
                         relief.Draw(sheets[start]);
-                        return (History: new Timeline(false, sheets), Map: relief);
+                        return (History: new Timeline(example, sheets), Map: relief);
                     } catch {
                         relief.Dispose();
                         throw;
@@ -45,10 +46,15 @@ sealed partial class JournalWindow
                     return;
                 }
                 terrain = result.Map;
-                atlas = new AtlasView(result.History, terrain, start, BackToBook);
+                atlas = new AtlasView(result.History, terrain, start, BackToBook) {OpenGuide=Help};
             }
             atlas.Resume(index, code);
-            Content = atlas;
+            if(example) {
+                atlas.PlayStarted=ObserveTour;
+                exampleStage.Children.Remove(book);
+                exampleStage.Place(atlas,row:1);
+                if(tourStep>=0)TourPage(4);
+            }else Content = atlas;
             atlas.Focus();
         } catch (Exception e) {
             ReleaseAtlas();
@@ -63,7 +69,11 @@ sealed partial class JournalWindow
     void BackToBook(Settlement? place, bool holder)
     {
         if (atlas == null) return;
-        Content = book;
+        if(example) {
+            atlas.Stop();
+            exampleStage.Children.Remove(atlas);
+            exampleStage.Place(book,row:1);
+        } else Content = book;
         tab = 4;
         Select(atlas.FrameIndex);
         if (place != null) realm!.FromAtlas(place, holder);

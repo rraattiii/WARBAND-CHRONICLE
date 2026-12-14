@@ -21,3 +21,6 @@ Only the decorated left margin appears in the design.
 
 ## crest.svg and crest.ico
 Original project crest from the approved 006.2 design. The Windows application and notification area use a multi-size icon rendered from that crest.
+
+## Guide/*.jpg
+Cropped examples rendered from Chronicle’s Avalonia controls with the built-in fictional journal and illustrative save details. Refresh the affected images when the pictured controls change. Keep personal campaigns, local paths and optional title artwork out of these examples. The underlying parchment and decoration retain the credits above.

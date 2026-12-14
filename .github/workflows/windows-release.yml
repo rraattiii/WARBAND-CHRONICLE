@@ -1,0 +1,101 @@
+name: Verify Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: Record public build provenance for the approved protected version tag
+        type: boolean
+        required: true
+        default: false
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    outputs:
+      filename: ${{ steps.verify.outputs.filename }}
+      digest: ${{ steps.verify.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate the source revision and any request for public provenance
+        shell: pwsh
+        env:
+          ATTEST: ${{ inputs.attest }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong checkout.' }
+          if ($env:ATTEST -eq 'true') {
+            $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+            if ($env:GITHUB_REPOSITORY -ne 'rraattiii/WARBAND-CHRONICLE' -or
+                $env:GITHUB_REF -cne "refs/tags/v$version" -or $env:PROTECTED -ne 'true') {
+              throw 'Select the matching protected release tag on the official repository.'
+            }
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if ($LASTEXITCODE) { throw 'The tagged commit must already be on main.' }
+          }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: tools/release/global.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12.10'
+      - name: Run synthetic tests only
+        shell: pwsh
+        run: |
+          # Scope the same SDK to root and file-based tests on the disposable runner.
+          # Fail if a future checkout introduces its own policy at the root.
+          [IO.File]::Copy((Resolve-Path tools/release/global.json).Path, (Join-Path $PWD 'global.json'), $false)
+          ./tools/Test-Synthetic.ps1
+      - name: Build twice and verify the release bytes
+        id: verify
+        shell: pwsh
+        run: |
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version
+          $name = "WarbandChronicle-$version-win-x64.zip"
+          $one = Join-Path $env:RUNNER_TEMP 'candidate'
+          $two = Join-Path $env:RUNNER_TEMP 'repeat'
+          ./tools/Build-Windows.ps1 -Destination $one
+          ./tools/Build-Windows.ps1 -Destination $two
+          $hash = (Get-FileHash -LiteralPath "$one/$name" -Algorithm SHA256).Hash
+          if ($hash -ne (Get-FileHash -LiteralPath "$two/$name" -Algorithm SHA256).Hash) { throw 'Builds differ.' }
+          if ((Get-Content -LiteralPath "$one/$name.sha256" -Raw).Trim() -cne "$hash  $name") { throw 'Incorrect checksum.' }
+          "filename=$name" >> $env:GITHUB_OUTPUT
+          "digest=sha256:$($hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-package
+          path: |
+            ${{ runner.temp }}/candidate/${{ steps.verify.outputs.filename }}
+            ${{ runner.temp }}/candidate/${{ steps.verify.outputs.filename }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  provenance:
+    if: inputs.attest && github.repository == 'rraattiii/WARBAND-CHRONICLE' && github.ref_type == 'tag' && github.ref_protected
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release-approval
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Attest the verified ZIP digest without running repository code
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.build.outputs.filename }}
+          subject-digest: ${{ needs.build.outputs.digest }}
+          create-storage-record: false

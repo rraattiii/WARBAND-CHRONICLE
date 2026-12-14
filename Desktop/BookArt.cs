@@ -28,20 +28,30 @@ static class BookArt
         return new Viewbox { Child = shield, Width = 38, Height = 48 };
     }
 
-    static Bitmap Surface(int width, int height, Action<SKCanvas> paint)
+    static Bitmap Surface(int width, int height, Action<SKCanvas> paint, int bands=1)
     {
         var result = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
             PixelFormat.Bgra8888, AlphaFormat.Premul);
         using var buffer = result.Lock();
-        using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888,
-            SKAlphaType.Premul), buffer.Address, buffer.RowBytes);
-        paint(surface.Canvas);
-        surface.Canvas.Flush();
+        var address=buffer.Address;
+        int stride=buffer.RowBytes;
+        void Render(int band)
+        {
+            int y=band*height/bands, bottom=(band+1)*height/bands;
+            using var surface = SKSurface.Create(new SKImageInfo(width, bottom-y, SKColorType.Bgra8888,
+                SKAlphaType.Premul), address+y*stride, stride);
+            surface.Canvas.Translate(0,-y);
+            paint(surface.Canvas);
+            surface.Canvas.Flush();
+        }
+        if(bands==1) Render(0);
+        else Parallel.For(0,bands,Render);
         return result;
     }
 
     // The grain is horizontal. Sample along its slow axis at one third resolution
-    // while retaining all 900 scan lines across the grain.
+    // while retaining all 900 scan lines across the grain. The expensive noise
+    // shader can run on independent bands in the same coordinate system.
     public static Bitmap Wood => WoodCache.Value;
     static readonly Lazy<Bitmap> WoodCache = new(() => Surface(480, 900, canvas => {
         canvas.Scale(1f/3f, 1);
@@ -55,7 +65,7 @@ static class BookArt
         brush.Color = new SKColor(255, 255, 255, 116);
         brush.BlendMode = SKBlendMode.Luminosity;
         canvas.DrawPaint(brush);
-    }));
+    }, bands:4));
 
     static void Fade(SKCanvas canvas, float x, float y, float w, float h, bool vertical,
                      string[] colors, float[] stops, SKBlendMode mode = SKBlendMode.SrcOver)
@@ -67,8 +77,13 @@ static class BookArt
         canvas.DrawRect(x, y, w, h, paint);
     }
 
-    public static Bitmap Paper => PaperCache.Value;
-    static readonly Lazy<Bitmap> PaperCache = new(() => Surface(2368, 1130, canvas => {
+    // Decode the shared paper while the native window and wooden frame are
+    // being built. The first paint still requires the finished, full-size sheet.
+    static readonly Lazy<Task<Bitmap>> PaperCache = new(() => Task.Run(DrawPaper));
+    public static void PreparePaper() => _ = PaperCache.Value;
+    public static Bitmap Paper => PaperCache.Value.GetAwaiter().GetResult();
+
+    static Bitmap DrawPaper() => Surface(2368, 1130, canvas => {
         const float width = 1184, height = 565, fold = width * .32f, page = width - fold;
         canvas.Scale(2);
         canvas.Clear(SKColor.Parse("f2dcad"));
@@ -97,7 +112,13 @@ static class BookArt
 
         // Clip the illuminated border to the outer margin, then feather its four edges.
         using var leafFile = Asset("leaf.jpg");
-        using var leaf = SKImage.FromEncodedData(leafFile);
+        // The complete illuminated leaf occupies about 1000 × 1300 pixels
+        // even on the double-resolution sheet. Decode the 2782 × 4000 JPEG
+        // at half size to retain oversampling without the full-size raster.
+        using var codec = SKCodec.Create(leafFile);
+        using var decoded = SKBitmap.Decode(codec, codec.Info.WithSize(codec.GetScaledDimensions(.5f)));
+        decoded.SetImmutable();
+        using var leaf = SKImage.FromBitmap(decoded);
         const float w = page * .135f, h = 358;
         canvas.Translate(width - page * .02f, height * .08f);
         canvas.Scale(-1, 1);
@@ -110,7 +131,7 @@ static class BookArt
         Fade(canvas, 0, 0, w, h, true, mask, [0,.05f,.94f,1], SKBlendMode.DstIn);
         Fade(canvas, 0, 0, w, h, false, mask, [0,.15f,.98f,1], SKBlendMode.DstIn);
         canvas.Restore();
-    }));
+    });
 
     public static Bitmap? LocalLogo()
     {

@@ -4,6 +4,9 @@ obj/
 *.db*
 *.sqlite*
 *.json
+!tools/release/global.json
+!Core/packages.win-x64.lock.json
+!Desktop/packages.win-x64.lock.json
 *.jsonl
 *.csv
 *.log

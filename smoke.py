@@ -162,8 +162,21 @@ with tempfile.TemporaryDirectory() as folder:
     assert states[3]['failed'] and not states[3]['succeeded']
     assert states[5]['failed'] and states[5]['succeeded']
     assert states[6]['succeeded'] and not states[6]['finished']
-    for bad in (full[:-1], full + b'x', before_parties() + pack('<i', -1)):
+    start = full.index(pack('<i', len(stacks)) + b''.join(pack('<4i', *s) for s in stacks))
+    invalid_id = full[:start + 20] + pack('<i', len(troops)) + full[start + 24:]
+    for bad in (full[:-1], full + b'x', before_parties() + pack('<i', -1),
+                invalid_id, fixture(level=-1), fixture(hp=float('nan')),
+                fixture(roster=[stacks[0], (1, 1, 2, 0)]),
+                full.replace(string('René'), pack('<i', 1) + b'\xff', 1),
+                full.replace(header, pack('<4sii', b'WRDR', 1173, 0), 1)):
         assert not check(bad, 1, *args)
+    for table_name, old, duplicate in [('troops', 'trp_helper', 'trp_player'),
+                                       ('quests', 'qst_clear', 'qst_open')]:
+        definitions = module / (table_name + '.txt')
+        original = definitions.read_text(encoding='utf-8')
+        definitions.write_text(original.replace(old, duplicate), encoding='utf-8')
+        assert not check(full, 1, *args)
+        definitions.write_text(original, encoding='utf-8')
 
     # Each invocation starts a fresh process. Only the synthetic slot gets overwritten.
     profile = 'test-' + uuid.uuid4().hex
@@ -195,7 +208,6 @@ with tempfile.TemporaryDirectory() as folder:
                        [(0, 1, 0, 1), *stacks[1:]], [*stacks, (4, 1, 0, 1)]):
             assert b'main party' in ingest(fixture(roster=roster), code=1)
         assert not cli('campaigns')
-        start = full.index(pack('<i', len(stacks)) + b''.join(pack('<4i', *s) for s in stacks))
         excessive = full[:start] + pack('<i', 65537) + bytes(65537 * 16) + full[start + 4:]
         assert b'main party stack' in ingest(excessive, code=1)
         with path.open('wb') as oversized:
@@ -471,7 +483,19 @@ with tempfile.TemporaryDirectory() as folder:
         assert not directory(absent)['recorded'] and not directory(unknown)['transfers']
         assert 'place' not in directory(unknown, '--place', 'p_village_1')[-2]
         assert directory(unknown)['settlements'][-1]['ownership'] == 'Unknown'
-        assert b'UNIQUE' in keep(political(places=[center(i,'p_town_1','Oak',3,5) for i in (1,2)]), root, code=1)
+        assert b'Duplicate main party' in keep(political(places=[
+            center(1, 'p_main_party', 'Other', 3, 5)]), root, code=1)
+        for identifiers in ([(1, 'p_town_1'), (2, 'p_town_1')], [(1, 'p_town_1'), (1, 'p_town_2')]):
+            assert b'Duplicate settlement' in keep(political(places=[
+                center(i, key, 'Oak', 3, 5) for i, key in identifiers]), root, code=1)
+        # Exercise rollback during settlement insertion even though the parser
+        # now rejects duplicate identifiers before opening the transaction.
+        with closing(sqlite3.connect(database)) as db:
+            db.executescript('''CREATE TRIGGER duplicate_site AFTER INSERT ON settlements
+                BEGIN INSERT INTO settlements SELECT * FROM settlements WHERE snapshot_id = NEW.snapshot_id; END;''')
+        assert b'UNIQUE' in keep(domain(5, wealth=61), root, code=1)
+        with closing(sqlite3.connect(database)) as db:
+            db.executescript('DROP TRIGGER duplicate_site;')
         original = cli('snapshots', 'Places')
         assert len(original) == 7
         with closing(sqlite3.connect(database)) as db:

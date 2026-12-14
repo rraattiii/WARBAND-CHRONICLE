@@ -57,28 +57,34 @@ sealed class Entry(Snapshot save, Snapshot? parent)
 
     public static string Date(SnapshotInfo info) => JournalText.Date(info.CampaignDate);
     public static string Choice(SnapshotInfo s) =>
-        $"#{s.Id}   {Date(s)}   {s.CampaignTime}    ·    Party {Digits(s.MemberCount)}/{Digits(s.PartyLimit)}    ·    {Coins(s.Gold)}";
+        $"{s.Player}   ·   {Date(s)} at {s.CampaignTime}   ·   Level {s.Level}   ·   Party {Digits(s.MemberCount)}/{Digits(s.PartyLimit)}   ·   {Coins(s.Gold)}";
 
-    static readonly string[] Small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
-                                     "nine", "ten", "eleven", "twelve"];
-    static string Number(long n) => n >= 0 && n < Small.Length ? Small[n] : Digits(n);
-    static string Initial(string word) => char.ToUpperInvariant(word[0]) + word[1..];
+    static string QuestTitle(string title)
+    {
+        string stop = title.EndsWith('.') || title.EndsWith('!') || title.EndsWith('?') ? "" : ".";
+        return $"“{title}”{stop}";
+    }
 
     (string Title, string Text)? note;
     (string Title, string Text) Note => note ??= Describe();
     public string Heading => Note.Title;
     public string Summary() => Note.Text;
 
+    // Realm stores the end of a war and the start of its truce separately.
+    // The journal can convey both with the more specific truce entry.
+    public int PoliticalLead => Save.Politics is [{ Kind: "peaceEstablished" } peace, { Kind: "truceBegan" } truce, ..]
+        && peace.Faction == truce.Faction && peace.Other == truce.Other ? 1 : 0;
+
     (string, string) Describe()
     {
         if (Parent == null) {
-            int active = Save.QuestStates.Count(q => q.State == "active");
+            var active = Save.QuestStates.Where(q => q.State == "active").ToArray();
             string tasks = active switch {
-                0 => "We have no active quests.",
-                1 => "We have one quest in hand.",
-                _ => $"We have {Number(active)} quests in hand."
+                [] => "We have no active quests.",
+                [var task] => $"Our task is {QuestTitle(task.Title)}",
+                _ => $"We have {Number(active.Length)} quests in hand."
             };
-            return ("The first record", $"This is the earliest record of our company. {tasks}");
+            return ("The first record", $"Our company numbers {Number(Info.MemberCount)}. {tasks}");
         }
 
         if (Save.Transfers is { Length: > 0 } deeds && Parent.Transfers != null)
@@ -89,7 +95,7 @@ sealed class Entry(Snapshot save, Snapshot? parent)
         if (Save.Politics is not { Length: > 0 } changes || Parent.Politics == null)
             return (title, text);
         var first = changes[0];
-        string news = Politics(first);
+        string news = Politics(changes[PoliticalLead]);
         if (Quests.Length > 0 || Troops.Length > 0) return (title, $"{text} {news}");
         string heading = first.Kind switch {
             "warBegan" => "A new war",
@@ -111,8 +117,7 @@ sealed class Entry(Snapshot save, Snapshot? parent)
         var before = Parent!.Info;
         var outcomes = Quests.Where(q => q.Transition is "completedSuccessfully" or "failed").ToArray();
         if (outcomes is [var quest]) {
-            string stop = quest.Title.EndsWith('.') || quest.Title.EndsWith('!') || quest.Title.EndsWith('?') ? "" : ".";
-            string task = $"“{quest.Title}”{stop}";
+            string task = QuestTitle(quest.Title);
             return quest.Transition == "failed"
                 ? ("Quest failed", $"We failed {task}")
                 : ("Quest completed", $"We completed {task}");
@@ -125,8 +130,11 @@ sealed class Entry(Snapshot save, Snapshot? parent)
             return ("Quest results", result);
         }
         int starts = Quests.Count(q => q.Transition == "activated");
-        if (starts > 0) return starts == 1 ? ("A new quest", "We have a new task in hand.")
-            : ("New quests", $"We have {Number(starts)} new quests.");
+        if (starts > 0) {
+            int active = Save.QuestStates.Count(q => q.State == "active");
+            return (starts == 1 ? "A new quest" : "New quests",
+                $"We now have {Number(active)} {(active == 1 ? "quest" : "quests")} in hand.");
+        }
 
         long growth = Info.MemberCount - before.MemberCount;
         var ranks = Troops.Where(t => !t.IsPrisoner && t.Count.Delta != 0).ToArray();
@@ -146,7 +154,7 @@ sealed class Entry(Snapshot save, Snapshot? parent)
         if (growth > 0) return ("A larger company", $"Our company has grown to {Digits(Info.MemberCount)}.");
         if (growth < 0) return ("A smaller company",
             $"We have {Number(-growth)} fewer {(growth == -1 ? "soldier" : "soldiers")} in the ranks.");
-        if (ranks.Length != 0) return ("Changes in the ranks", "Our numbers are the same, but the company roll has changed.");
+        if (ranks.Length != 0) return ("Changes in the ranks", $"Our company still numbers {Digits(Info.MemberCount)}.");
         if (Info.PrisonerCount != before.PrisonerCount)
             return ("Prisoners", Info.PrisonerCount == 0 ? "We have no prisoners left."
                 : $"We now hold {Count(Info.PrisonerCount, "prisoner")}.");

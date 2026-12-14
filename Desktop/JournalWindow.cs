@@ -23,6 +23,14 @@ sealed partial class JournalWindow : Window
     TextBlock player = null!, date = null!, stats = null!;
     readonly TextBlock counter = Text("", 19, Brush.Parse("#624B32"));
     readonly Button earlier, later;
+    readonly Button importKey,menuKey;
+    readonly StackPanel welcomeTools=new(){Orientation=Orientation.Horizontal,Spacing=26};
+    Button? recordingKey;
+    static readonly Lazy<Avalonia.Media.Imaging.Bitmap> Coast=new(()=>{
+        using var stream=Avalonia.Platform.AssetLoader.Open(new Uri("avares://WarbandChronicle/Assets/Guide/Coast.jpg"));
+        return new Avalonia.Media.Imaging.Bitmap(stream);
+    });
+    readonly TextBlock recordingLabel=Text("",18,Gold,true);
     readonly StackPanel footer = new() { Orientation = Orientation.Horizontal, Spacing = 8,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly Border turnPage = new() { BorderBrush = Hairline, BorderThickness = new Thickness(0,1,0,0) };
@@ -36,7 +44,7 @@ sealed partial class JournalWindow : Window
     bool startInRegister;
     readonly bool example;
 
-    public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false, bool example = false)
+    public JournalWindow(string? profile, bool settlements = false, bool openAtlas = false, bool example = false, bool localTitle = true)
     {
         this.profile = profile;
         this.example = example;
@@ -50,21 +58,23 @@ sealed partial class JournalWindow : Window
         Title = example ? Example.Title : "Warband Chronicle";
         Width = 1366;
         Height = 768;
-        MinWidth = 760;
-        MinHeight = 470;
+        // Allow the book to fit the work area above the taskbar at 150% scaling.
+        MinWidth = 520;
+        MinHeight = 240;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Brush.Parse("#241611");
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.Antialias);
         layout.Place(new Image { Source = BookArt.Wood, Stretch = Stretch.Fill });
         layout.Place(frame);
-        frame.Place(Header());
+        frame.Place(Header(localTitle));
         var paper = new Image { Source = BookArt.Paper, Stretch = Stretch.Fill };
         Avalonia.Controls.Grid.SetColumnSpan(paper, 2);
         pages.Place(paper);
         pages.Place(left);
         pages.Place(right, 1);
         frame.Place(BookCover(pages), row: 1);
-        footer.Children.Add(example ? MetalKey("Leave example", () => Close()) : MetalKey("Import Save", Import));
+        importKey=example ? MetalKey("Leave example", () => Close()) : MetalKey("Import Save", Import);
+        footer.Children.Add(importKey);
         foreach (var name in new[] { "Chronicle", "Character", "Army", "Treasury", "Realm", "Quests" }) {
             int number = sections.Count;
             var button = MetalKey(name, () => { tab = number; section = 0; RenderPage(); });
@@ -72,7 +82,15 @@ sealed partial class JournalWindow : Window
             sections.Add(button);
         }
         footer.Children.Add(nav);
-        footer.Children.Add(MetalKey("Menu", Menu));
+        menuKey=MetalKey("Menu",Menu);
+        footer.Children.Add(menuKey);
+        void Tool(string name,Action action)=>welcomeTools.Children.Add(Link(Text(name,19,Gold,true),name,action));
+        Tool("Settings",Settings);
+        Tool("Backups",Backups);
+        Tool("About",async ()=>await Dialogs.Credits(this));
+        welcomeTools.Children.Add(CreatorSupport.Link(welcome:true));
+        Tool("Exit Chronicle",async ()=>await Finish());
+        footer.Children.Add(welcomeTools);
         frame.Place(footer, row: 2);
 
         earlier = Step("‹ Earlier save", -1);
@@ -88,10 +106,20 @@ sealed partial class JournalWindow : Window
         };
         right.Place(turnPage, row: 1);
         Content = book = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
+        if(example) {
+            Content=null;
+            exampleStage.Place(book,row:1);
+            exampleStage.Place(instructions);
+            AddHandler(KeyDownEvent,(_,e)=>{
+                if(e.Key==Key.Escape && tourStep>=0 && ReadingBook){TourPage(-1);e.Handled=true;}
+            },Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            Content=exampleStage;
+        }
         Resize(new Size(Width, Height));
         SizeChanged += (_, e) => Resize(e.NewSize);
         KeyDown += (_, e) => {
-            if (preparing || Content != book) return;
+            if(e.Key==Key.F1 && !preparing){e.Handled=true;Help();return;}
+            if (preparing || !ReadingBook) return;
             if (e.Source is not TextBox && journal?.Entries.Length > 0 && e.Key is Key.Left or Key.Right) {
                 Select(Math.Clamp(index + (e.Key == Key.Left ? -1 : 1), 0, journal.Entries.Length - 1));
                 e.Handled = true;
@@ -106,7 +134,11 @@ sealed partial class JournalWindow : Window
                 Height = Math.Min(Height, screen.WorkingArea.Height / screen.Scaling - 48);
             }
             await Restore();
-            if (!closed) await RestartRecording();
+            if (!closed && !example) {
+                await RestartRecording();
+                local.Log("First window ready");
+            }
+            if (!closed && beginTour) TourPage(0);
             if (openAtlas) await OpenAtlas(null);
         };
     }
@@ -133,7 +165,7 @@ sealed partial class JournalWindow : Window
         double next = Math.Clamp(layout.Width * .035, 34, 56);
         if (Math.Abs(next - titleSize) > .5) {
             titleSize = next;
-            if (Content == book) RenderPage();
+            if (ReadingBook) RenderPage();
         }
     }
 
@@ -177,13 +209,13 @@ sealed partial class JournalWindow : Window
         return cover;
     }
 
-    Grid Header()
+    Grid Header(bool localTitle)
     {
         var header = Ink.Grid("*,Auto,*");
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 13,
             VerticalAlignment = VerticalAlignment.Center,
             Effect = new DropShadowEffect { OffsetX = 1, OffsetY = 2, BlurRadius = 3 } };
-        if (!example && BookArt.LocalLogo() is { } logo)
+        if (localTitle && !example && BookArt.LocalLogo() is { } logo)
             brand.Children.Add(new Image { Source = logo, Width = 186, Height = 54, Stretch = Stretch.Uniform });
         else {
             brand.Children.Add(BookArt.Crest());
@@ -202,6 +234,27 @@ sealed partial class JournalWindow : Window
                 }
             }, col);
         }
+        var help=MetalKey("How it works",Help,19);
+        help.HorizontalAlignment=HorizontalAlignment.Right;
+        help.Width=169;
+        ToolTip.SetTip(help,"How it works   ·   F1");
+        header.Place(help,2);
+        if(!example){
+            var status=recordingKey=Link(recordingLabel,"Recording and review",RecordingMenu);
+            status.Background=Brush.Parse("#3C2418");
+            status.Padding=new Thickness(9,4);status.MaxWidth=256;
+            status.HorizontalAlignment=HorizontalAlignment.Left;status.VerticalAlignment=VerticalAlignment.Center;
+            header.Place(status);
+            recordingLabel.Text="Automatic recording off";
+        }
+        else {
+            var badge=Text("Example campaign  ·  Tour  ›",19,Gold,true);
+            badge.Background=Brush.Parse("#452416");
+            badge.Padding=new Thickness(9,4);
+            badge.HorizontalAlignment=HorizontalAlignment.Left;
+            tourBadge=Link(badge,"Take a quick tour",()=>TourPage(0));
+            header.Place(tourBadge);
+        }
         return header;
     }
 
@@ -213,6 +266,7 @@ sealed partial class JournalWindow : Window
         frame.IsEnabled = false;
         try {
             var data = await Task.Run(() => Journal.Read(profile, label, tip));
+            if (closed || exit)return;
             if (data.Entries.Length == 0 && data.Tips.Length > 1) {
                 var chosen = await Dialogs.SelectTip(this, data.Tips);
                 if (chosen != null) data = await Task.Run(() => Journal.Read(profile, data.Label, chosen.Id));
@@ -232,7 +286,7 @@ sealed partial class JournalWindow : Window
     async void Campaigns()
     {
         if (journal == null) return;
-        var result = await Dialogs.SelectCampaign(this, journal.Campaigns);
+        var result = await Dialogs.SelectCampaign(this, journal.Campaigns,profile);
         if (result != null) await Load(result.Campaign);
     }
 
@@ -243,21 +297,37 @@ sealed partial class JournalWindow : Window
         if (result != null) await Load(journal.Label, result.Id);
     }
 
-    void Import() => ImportFile(null);
+    void Import() => DiscoverSaves();
 
-    async void ImportFile(string? candidate)
+    async void DiscoverSaves() => await FindSave(null);
+
+    async Task FindSave(string? candidate)
     {
-        if (journal == null) return;
-        var result = await new ImportWindow(profile, journal, candidate).ShowDialog<ImportResult?>(this);
+        if(journal==null || example)return;
+        try {
+            var finder=new DiscoveryWindow(options,candidate);
+            var choice=await finder.ShowDialog<SaveChoice?>(this);
+            if(finder.ExampleRequested){Explore();return;}
+            if(finder.BackupsRequested){Backups();return;}
+            if(choice==null || closed)return;
+            var result=await new ImportWindow(profile,journal,choice).ShowDialog<ImportResult?>(this);
+            if(candidate!=null && result!=null)latest="";
+            await Imported(result);
+            RefreshRecording();
+        } catch(Exception e){await Error(e);}
+    }
+
+    async Task Imported(ImportResult? result)
+    {
         if (result == null) return;
         if (result.Imported) await Load(result.Campaign, result.SnapshotId);
         else if (result.CharacterUpdated == true || result.NoblesUpdated == true || result.RealmUpdated == true || result.SettlementsUpdated == true || result.StoresUpdated == true) {
-            if (journal.Label == result.Campaign && journal.Entries.Length > 0)
+            if (journal!=null && journal.Label == result.Campaign && journal.Entries.Length > 0)
                 await Load(journal.Label, journal.Entries[^1].Info.Id, index);
             await Dialogs.Message(this, "Details restored",
-                $"Restored missing details for save #{result.SnapshotId} in “{result.Campaign}”.");
+                $"The missing details have been restored in “{result.Campaign}”.");
         }
-        else await Dialogs.Message(this, "Already in the journal", $"“{result.Campaign}” already includes this save (#{result.SnapshotId}).");
+        else await Dialogs.Message(this, "Already in the journal", $"This save has already been added to “{result.Campaign}”. Choose a later save to see what changed.");
     }
 
     void ShowJournal(int? position = null)
@@ -268,27 +338,75 @@ sealed partial class JournalWindow : Window
         contents = null;
         var entries = journal.Entries;
         var empty = entries.Length == 0;
+        bool welcomePage=empty && journal.Campaigns.Count==0 && !example;
+        welcomeTools.IsVisible=welcomePage;
+        menuKey.IsVisible=!welcomePage;
+        RefreshRecording();
         nav.IsVisible = !empty;
         turnPage.IsVisible = !empty;
+        importKey.IsVisible=!empty || example;
+        article.VerticalAlignment=empty && journal.Campaigns.Count==0?VerticalAlignment.Center:VerticalAlignment.Stretch;
         if (empty) {
             bool first = journal.Campaigns.Count == 0;
             bool chooseBranch = journal.Tips.Length > 1;
+            if(first){
+                // Let the map yield space before the privacy note can be clipped.
+                var start=Ink.Grid(rows:"Auto,Auto,*,Auto,Auto,Auto");
+                start.VerticalAlignment=VerticalAlignment.Center;
+                start.MaxHeight=520;
+                var seal=BookArt.Crest();seal.Width=48;seal.Height=57;
+                start.Place(seal);
+                void Centre(string line,double size,IBrush brush,bool strong=false) {
+                    var t=Text(line,size,brush,strong);
+                    t.TextAlignment=TextAlignment.Center;
+                    t.Margin=new Thickness(0,8,0,8);
+                    start.Place(t,row:start.Children.Count);
+                }
+                Centre("Your adventures in Calradia, remembered.",23,Wine,true);
+                var map=new Image{Source=Coast.Value,MaxHeight=183,Stretch=Stretch.Uniform};
+                start.Place(new Border{
+                    BorderBrush=Brush.Parse("#92612F"),BorderThickness=new Thickness(2),Padding=new Thickness(2),
+                    HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,
+                    Child=map},row:2);
+                Centre("The Reed Coast   ·   Example map",17,Brown,true);
+                start.Place(DoubleRule(),row:4);
+                Centre("Your saves stay on this computer. Chronicle leaves the originals untouched.",18,Brown);
+                left.Place(start,row:2);
+                var welcome=new StackPanel{Spacing=13,Margin=new Thickness(0,0,18,8)};
+                welcome.Children.Add(Heading("Welcome to Warband Chronicle",40));
+                welcome.Children.Add(Text("Open a Warband save to follow your campaign, from your first recruits to the rise and fall of kingdoms.",22));
+                welcome.Children.Add(Flourish());
+                var find=Dialogs.Primary("Find my saves",DiscoverSaves);find.Width=325;
+                welcome.Children.Add(find);
+                var explore=Dialogs.ActionButton("Explore an example campaign",Explore);explore.Width=325;
+                welcome.Children.Add(explore);
+                welcome.Children.Add(Text("Try the example without opening a save of your own.",19,Blue,true));
+                // Scale this spread in place so maximizing and restoring keeps the same focus.
+                void FitWelcome() {
+                    double scale=Math.Clamp(Math.Min((layout.Width-1366)/500,(left.Bounds.Height-500)/220),0,1);
+                    map.MaxHeight=183+68*scale;
+                    welcome.Spacing=13+7*scale;
+                    foreach(var key in new[]{find,explore}) {
+                        key.Width=325+76*scale;
+                        key.Height=48+16*scale;
+                        ((TextBlock)key.Content!).FontSize=18+4*scale;
+                    }
+                }
+                FitWelcome();
+                void Resized(object? sender,SizeChangedEventArgs e)=>FitWelcome();
+                left.SizeChanged+=Resized;
+                welcome.DetachedFromVisualTree+=(_,_)=>left.SizeChanged-=Resized;
+                article.Content=welcome;article.ScrollToHome();
+                return;
+            }
             left.Place(Caps("Native campaign"));
-            left.Place(Text(first ? "Begin a chronicle" : "Open a chronicle", 30, strong: true), row: 1);
-            var action = first ? "Import your first save" : chooseBranch ? "Choose a timeline" : "Choose a campaign";
-            var open = Link(Text(action, 20, Wine, true), action, first ? Import : chooseBranch ? Timelines : Campaigns);
+            left.Place(Text("Open a chronicle", 30, strong: true), row: 1);
+            var action = chooseBranch ? "Choose a timeline" : "Choose a campaign";
+            var open = Link(Text(action, 20, Wine, true), action, chooseBranch ? Timelines : Campaigns);
             left.Place(open, row: 2);
             var intro = new StackPanel();
             intro.Children.Add(Heading("Warband Chronicle", titleSize));
-            intro.Children.Add(Text(first ? "Choose a Native save to begin your journal. Chronicle looks for the game files and keeps your records on this computer." :
-                chooseBranch ? "Choose a timeline to follow one course of the campaign." : "Choose a campaign to open its journal."));
-            if(first) {
-                intro.Children.Add(Text("Your original saves stay untouched. Automatic recording and backups are optional.",19,Wine));
-                intro.Children.Add(Flourish());
-                intro.Children.Add(Dialogs.ActionButton("Find my saves",DiscoverSaves));
-                intro.Children.Add(Dialogs.ActionButton("Explore a fictional campaign",Explore));
-                intro.Children.Add(Dialogs.ActionButton("Settings",Settings));
-            }
+            intro.Children.Add(Text(chooseBranch ? "This campaign has several timelines. Choose an ending to see the saves that led to it." : "Choose a campaign to open its journal."));
             article.Content = intro;
             return;
         }
@@ -303,12 +421,15 @@ sealed partial class JournalWindow : Window
         player.TextTrimming = TextTrimming.CharacterEllipsis;
         player.TextAlignment = TextAlignment.Center;
         campaign.Children.Add(player);
-        var choose = Link(campaign, "Choose campaign", Campaigns);
-        choose.Classes.Add("choice");
-        choose.HorizontalAlignment = HorizontalAlignment.Stretch;
-        choose.HorizontalContentAlignment = HorizontalAlignment.Center;
-        ToolTip.SetTip(choose, $"Choose campaign · {journal.Label}");
-        heading.Children.Add(choose);
+        if (example) heading.Children.Add(campaign);
+        else {
+            var choose = Link(campaign, "Choose campaign", Campaigns);
+            choose.Classes.Add("choice");
+            choose.HorizontalAlignment = HorizontalAlignment.Stretch;
+            choose.HorizontalContentAlignment = HorizontalAlignment.Center;
+            ToolTip.SetTip(choose, $"Choose campaign · {journal.Label}");
+            heading.Children.Add(choose);
+        }
         if (journal.Tips.Length > 1) {
             var timeline = Link(Caps("Choose timeline  ▾", Blue, 17), "Choose timeline", Timelines);
             timeline.HorizontalAlignment = HorizontalAlignment.Center;
@@ -359,17 +480,22 @@ sealed partial class JournalWindow : Window
                 bar.Value -= Math.Sign(e.Delta.Y);
                 e.Handled = true;
             };
-            SizeChanged += (_, e) => {
-                int count = Math.Max(1, (int)((e.NewSize.Height - 2) / 87));
-                if (count == visible) return;
+        }
+
+        // SizeChanged fires after arrange. Replacing the buttons then leaves
+        // them at zero size until another layout pass (including on first render).
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            int count = double.IsFinite(availableSize.Height)
+                ? Math.Max(1, (int)((availableSize.Height - 2) / 87)) : 1;
+            if (count != visible) {
                 visible = count;
                 bar.IsVisible = path.Length > count;
                 bar.Maximum = Math.Max(0, path.Length - count);
                 bar.ViewportSize = bar.LargeChange = count;
                 Reveal(current);
-            };
-            visible = 1;
-            bar.Maximum = Math.Max(0, path.Length - 1);
+            }
+            return base.MeasureOverride(availableSize);
         }
 
         internal void Reveal(int index)
@@ -465,5 +591,6 @@ sealed partial class JournalWindow : Window
                 choice => { section = choice; RenderPage(); });
         }
         article.ScrollToHome();
+        if(example)ObserveTour();
     }
 }

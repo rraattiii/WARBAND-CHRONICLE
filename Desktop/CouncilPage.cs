@@ -39,6 +39,7 @@ sealed partial class RealmPage
         Body.Children.Add(line);
         string role = realm.PlayerRules(kingdom) ? "Your kingdom" : "Kingdom register";
         Body.Children.Add(Text($"{role} · {Count(book.Territory.Length, "settlement")} under its rule. You personally hold {book.Personal.Length} across the map.", 18));
+        Body.Children.Add(Guide.LinkTo(owner,Topic.Council,"About relations and holdings  ›"));
         var lords = book.Vassals;
         if (councilTab == 2) {
             if (source.Prior?.Recorded != true || source.Old == null)

@@ -28,7 +28,9 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
         CheckPath(folder);
         var standard = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
             "Mount&Blade Warband Savegames");
-        if (Inside(folder,settings.Saves) || Inside(folder,source) || Inside(folder,standard) ||
+        var modules=settings.Module==null?null:Directory.GetParent(settings.Module);
+        var game=modules?.Name.Equals("Modules",StringComparison.OrdinalIgnoreCase)==true?modules.Parent?.FullName:null;
+        if (Inside(folder,game) || Inside(folder,settings.Saves) || Inside(folder,source) || Inside(folder,standard) ||
             Inside(folder,settings.Module) || Inside(folder,local.Inbox))
             throw new IOException("Choose a folder outside the game and its saves.");
     }
@@ -43,12 +45,20 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
             if (!Guid.TryParseExact(Path.GetFileName(stem),"N",out _) ||
                 new FileInfo(meta).LinkTarget != null || new FileInfo(file).LinkTarget != null) throw new InvalidDataException();
             var r = LocalFiles.Read<BackupRecord>(meta);
+            var day=r.Day?.Split('-');
+            if (string.IsNullOrWhiteSpace(r.Slot) || string.IsNullOrWhiteSpace(r.Campaign) ||
+                string.IsNullOrWhiteSpace(r.Player) || string.IsNullOrWhiteSpace(r.Time) ||
+                day is not {Length:3} || !int.TryParse(day[0],out _) ||
+                !int.TryParse(day[1],out var month) || month is <1 or >12 ||
+                !int.TryParse(day[2],out var date) || date is <1 or >31)
+                throw new InvalidDataException();
             if (r.Format != 1 || r.Game != "Native 1.174" || r.Size is <= 0 or > Capture.Limit ||
                 r.Hash is not { Length: 64 } || !r.Hash.All(char.IsAsciiHexDigit)) throw new InvalidDataException();
             var receipt = Receipt(file);
             var proof = File.Exists(receipt) ? LocalFiles.Read<Proof>(receipt) : null;
             bool ours = proof != null && string.Equals(Path.GetFullPath(proof.PathName),file,
                 StringComparison.OrdinalIgnoreCase) && proof.Metadata == LocalFiles.Hash(meta);
+            if (proof != null && !ours) return new(file,r,"Receipt mismatch",true,false);
             var status = !File.Exists(file) ? "Missing" : new FileInfo(file).Length != r.Size ? "Damaged" :
                 !verify ? "Unchecked" : LocalFiles.Hash(file) == r.Hash ? "Verified" : "Damaged";
             return new(file,r,status,proof?.Protected == true,ours);
@@ -65,14 +75,39 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
         }
     }
 
-    static void Copy(string source, string target, string hash)
+    // Match exact contents across campaigns. Never borrow a success from the latest timestamp.
+    public string ForSave(string hash)
+    {
+        try {
+            bool failed=local.BackupFailed(hash);
+            bool damaged=false, missing=false, unconfirmed=false;
+            foreach(var entry in List().Where(e=>e.Record?.Hash==hash)){
+                var current=Verify(entry);
+                if (current.Managed && current.Record?.Hash==hash && current.Status=="Verified")
+                    return "Verified backup for this save" + (failed?" · Another attempt failed.":".");
+                if(current.Status=="Missing")missing=true;
+                else if(current.Status=="Verified")unconfirmed=true;
+                else damaged=true;
+            }
+            if(failed)return "Backup failed for this save. Check the backup folder and try again.";
+            if(damaged)return "This save’s backup failed verification. Check Backups.";
+            if(missing)return "This save’s backup is missing.";
+            if(unconfirmed)return "A copy has no local receipt. Check it in Backups.";
+            if(settings.Destination!=null && !Directory.Exists(settings.Destination) && settings.Destination!=local.DefaultBackups)
+                return "Backup folder unavailable. Protection unknown.";
+            return settings.Backups?"No verified backup here for this save.":"Backups off. No verified copy here.";
+        } catch(Exception e) { local.Log("Check backup",e);return "Couldn’t check this save’s backup."; }
+    }
+
+    internal static void Copy(string source, string target, string hash, Action<Stream,Stream>? transfer=null)
     {
         string temp = target + "." + Guid.NewGuid().ToString("N") + ".part";
         try {
             using (var input = File.OpenRead(source))
             using (var output = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
                 if (input.Length > Capture.Limit) throw new InvalidDataException();
-                input.CopyTo(output);
+                if(transfer==null)input.CopyTo(output);
+                else transfer(input,output);
                 output.Flush(true);
             }
             if (LocalFiles.Hash(temp) != hash) throw new IOException("Copy verification failed.");
@@ -112,7 +147,10 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
             if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(entry.File)),Folder,StringComparison.OrdinalIgnoreCase)
                 || Path.GetExtension(entry.File) != ".sav")
                 throw new InvalidDataException();
-            return Inspect(Path.ChangeExtension(entry.File,null),true);
+            var current=Inspect(Path.ChangeExtension(entry.File,null),true);
+            if(entry.Record!=null && current.Record!=null && current.Record!=entry.Record)
+                return current with {Status="Changed",Managed=false};
+            return current;
         }
     }
 
@@ -123,7 +161,9 @@ sealed class BackupShelf(LocalFiles local, Preferences settings)
             if (Inside(folder,Folder) || !Directory.Exists(folder)) throw new IOException("Choose another folder.");
             var current = Verify(entry);
             if (current.Status != "Verified") throw new InvalidDataException("Recovery copy is unavailable.");
-            string path = Path.Join(folder,"Recovered-"+Path.GetFileName(entry.File));
+            var r=current.Record!;
+            string slot=LocalFiles.Slot(r.Slot)?r.Slot[..4]:"Native";
+            string path = Path.Join(folder,$"Warband-{slot}-{r.CapturedUtc.ToLocalTime():yyyy-MM-dd-HHmmss}-{r.Snapshot}.sav");
             Copy(current.File,path,current.Record!.Hash);
             return path;
         }

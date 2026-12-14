@@ -29,7 +29,15 @@ static class Pages
             page.Children.Add(Sections(["Company", "Morale", "Provisions", "History"], section, choose));
             page.Children.Add(Flourish());
             if (section == 0) Army(page, entry);
-            else ArmyLedger.Draw(page, entries[..(index + 1)], section);
+            else {
+                if(section is 1 or 2) {
+                    var explain=Link(Text("How morale and food estimates work  ›",18,Blue,true),"Morale and provisions",()=>{
+                        if(TopLevel.GetTopLevel(page) is Window owner)Guide.Open(owner,Topic.Supplies);
+                    });
+                    page.Children.Add(explain);
+                }
+                ArmyLedger.Draw(page, entries[..(index + 1)], section);
+            }
             return page;
         }
         string title = tab == 5 ? "Quest journal" : entry.Heading;
@@ -50,10 +58,12 @@ static class Pages
             page.Children.Add(Text(note,19,Blue));
         }
         bool land = entry.Save.Transfers is { Length: > 0 } && entry.Parent?.Transfers != null;
-        if (land && entry.Save.Transfers!.Length > 1)
-            page.Children.Add(Text($"{Count(entry.Save.Transfers.Length, "settlement")} changed hands. See Settlements under Realm.", 17, Blue));
-        if (entry.Save.Politics is { Length: > 0 } changes && entry.Parent?.Politics != null && changes.Length > (land ? 0 : 1))
-            page.Children.Add(Text($"{Count(changes.Length - (land ? 0 : 1), "other change")} in Realm.", 17, Blue));
+        if (entry.Save.Politics is { Length: > 0 } changes && entry.Parent?.Politics != null) {
+            int lead = entry.PoliticalLead;
+            if (land) page.Children.Add(Text(Politics(changes[lead]), 18, Blue));
+            if (changes.Length > lead + 1)
+                page.Children.Add(Text($"See Realm for {Count(changes.Length - lead - 1, "other change")}.", 17, Blue));
+        }
         if (entry.Parent == null) {
             page.Children.Add(Flourish());
             page.Children.Add(Table(["Company ledger", "First record"], [
@@ -69,7 +79,7 @@ static class Pages
         foreach (var q in entry.Quests) {
             if (!land && single && q.Transition is ("completedSuccessfully" or "failed")) continue;
             var quest = entry.Save.QuestStates[q.QuestId];
-            page.Children.Add(QuestCard(quest, null));
+            page.Children.Add(QuestCard(quest, quest.Finished && q.Before.State == "active" ? q.Before.Objective : null));
         }
         if (entry.Quests.Length > 0 && entry.Troops.Length == 0 && a.MemberCount == s.MemberCount &&
             a.PartyLimit == s.PartyLimit && a.Gold == s.Gold && a.Experience == s.Experience &&

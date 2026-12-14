@@ -9,6 +9,7 @@ sealed partial class JournalWindow
 {
     static CheckBox Tick(StackPanel body,string label,bool value) {
         var item = new CheckBox { Content = Text(label,18,Brown,true), IsChecked = value };
+        Avalonia.Automation.AutomationProperties.SetName(item,label);
         body.Children.Add(item);
         return item;
     }
@@ -25,85 +26,159 @@ sealed partial class JournalWindow
 
     Window PreferencesDialog(WarbandFolders detected)
     {
-        var d = new Window();
-        var p = new StackPanel { Spacing = 6 };
-        Setup(d,"Settings",p,570);
-        var saves = options.Saves ?? detected.Saves;
-        var module = options.Module ?? detected.Module;
-        var folder = options.Destination ?? local.DefaultBackups;
-        int keep = options.Keep;
-        p.Children.Add(Caps("Recording"));
-        var record = Tick(p,"Record numbered saves while Chronicle is running",options.Recording);
-        p.Children.Add(Text("Only the folder below is watched. Link a slot under Recording and review to continue a campaign. Other saves wait for you there.",17));
+        var d=new Window{MinWidth=550};
+        var body=new StackPanel{Spacing=6};
+        var basic=new StackPanel{Spacing=3};
+        var p=new StackPanel{Spacing=6,IsVisible=false};
+        var saves=options.Saves ?? detected.Saves;
+        var module=options.Module ?? detected.Module;
+        var folder=options.Destination ?? local.DefaultBackups;
+        int keep=options.Keep;
+        var status=Text("",17,Wine);
+        var record=Tick(basic,"Automatically record saves",options.Recording);
+        basic.Children.Add(Text("Watch numbered saves while Chronicle runs. Review each new save unless you choose automatic continuation.",17));
+        basic.Children.Add(Guide.LinkTo(d,Topic.Recording,"How recording works  ›"));
+        basic.Children.Add(Rule());
+        var backups=Tick(basic,"Back up my saves",options.Backups);
+        basic.Children.Add(Text("Make a separate copy when you add a save to history. Waiting saves still need review.",17));
+        basic.Children.Add(Guide.LinkTo(d,Topic.Backups,"How to recover a save  ›"));
+        basic.Children.Add(Rule());
+        var hide=Tick(basic,"Run in the background",options.Tray);
+        var trayInfo=Text("",17);basic.Children.Add(trayInfo);
+        bool startupAvailable=profile==null && OperatingSystem.IsWindows();
+        Button startup=null!;
+        startup=Link(Text("",18,Blue,true),"Start with Windows",async ()=>{
+            if(!startupAvailable)return;
+            try{await Startup(d);UpdateStartup();}
+            catch{await Message(d,"Startup","Couldn’t update the shortcut. Check your Windows Startup folder.");}
+        });
+        void UpdateStartup(){
+            bool enabled=startupAvailable && File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Warband Chronicle.lnk"));
+            ((TextBlock)startup!.Content!).Text="Start with Windows   ·   "+(startupAvailable?(enabled?"Shortcut present  ›":"Off  ›"):"Unavailable in a private profile");
+        }
+        basic.Children.Add(Rule());
+        startup.IsEnabled=startupAvailable;
+        UpdateStartup();
+        basic.Children.Add(startup);
+        basic.Children.Add(Text("Open Chronicle when you sign in. Shortcut changes take effect on confirmation.",17));
+        var advanced=p;
+        var paths=new StackPanel{Spacing=6};
+        var limits=new StackPanel{Spacing=6,IsVisible=false};
+        var other=new StackPanel{Spacing=6,IsVisible=false};
+        void Switch(int n){
+            paths.IsVisible=n==0;limits.IsVisible=n==1;other.IsVisible=n==2;
+            advanced.Children[0]=Sections(["Recording","Backups","General"],n,Switch);
+        }
+        advanced.Children.Add(Sections(["Recording","Backups","General"],0,Switch));
+        advanced.Children.Add(paths);advanced.Children.Add(limits);advanced.Children.Add(other);
+        p=paths;
+        var notices=Tick(p,"Show recording activity on the tray icon",options.Notifications);
+        void UpdateTray(){
+            notices.IsEnabled=hide.IsEnabled=record.IsChecked==true;
+            trayInfo.Text=hide.IsEnabled?"Keep recording after closing the window. Exit Chronicle stops it.":"Requires automatic recording.";
+        }
+        record.IsCheckedChanged+=(_,_)=>UpdateTray();UpdateTray();
+        bool configure=false;
+        var change=ActionButton("Change campaign or slot",()=>{
+            record.IsChecked=true;configure=true;
+            status.Text="Save settings to choose a campaign or return to confirming every save.";
+        });
+        p.Children.Add(change);
+        p.Children.Add(Text(options.Follow is {} follow ? $"Following {follow.Slot}. Change the selection to stop following it." : "New saves wait for confirmation unless you choose automatic continuation.",17));
         void Browse(string title,string? path,Action<string> set) {
-            var line = Text(path ?? "Choose a folder",16);
-            p.Children.Add(Link(Text(title+"  ▾",19,Blue,true),title,async () => {
+            var line=Text(path??"Choose a folder",17);
+            line.TextWrapping=Avalonia.Media.TextWrapping.Wrap;
+            p.Children.Add(Link(Text(title+"  ▾",19,Blue,true),title,async ()=>{
                 try {
-                    if (await Pick(d,title) is {} picked) {set(picked);line.Text=picked;}
-                } catch {line.Text="Couldn’t open this folder.";}
+                    if(await Pick(d,title) is {} picked) {
+                        if(!LocalFiles.Local(picked)){status.Text="Choose a folder on this computer.";return;}
+                        set(picked);line.Text=picked;status.Text="";
+                    }
+                }catch{status.Text="Couldn’t open the folder picker. Try again.";}
             }));
             p.Children.Add(line);
         }
         Browse("Native save folder",saves,f=>saves=f);
-        Browse("Native module folder",module,f=>module=f);
-        var hide = Tick(p,"Close to the notification area while recording",options.Tray);
-        p.Children.Add(Text("To stop completely, use Exit Warband Chronicle on the tray icon or Exit Chronicle in the menu.",17));
-        var notices = Tick(p,"Show recording activity on the tray icon",options.Notifications);
+        Browse("Warband installation",module,f=>module=WarbandFolders.Supported(Path.Join(f,"Modules","Native"))?Path.Join(f,"Modules","Native"):f);
+        p=limits;
         p.Children.Add(DoubleRule());
-        p.Children.Add(Caps("Recovery copies"));
-        var backups = Tick(p,"Keep verified copies of imported saves",options.Backups);
         Browse("Backup directory",folder,f=>folder=f);
-        string Retention() => keep == 0 ? "Keep all backups" : $"Keep the latest {keep} per campaign";
-        var retain = Text(Retention()+"  ▾",18,Blue,true);
-        p.Children.Add(Link(retain,"Retention",async () => {
-            var choice = await Dialogs.Choose("Keep how many verified copies?",new[]{"All","10","25","50"},s=>s).ShowDialog<string?>(d);
-            if (choice == null) return;
-            if (choice != "All" && !await Confirm(d,"Remove older unprotected copies after a new backup?","Allow automatic removal")) return;
-            keep = choice=="All" ? 0 : int.Parse(choice);
+        string Retention()=>keep==0?"Keep all backups":$"Keep the latest {keep} per campaign";
+        var retain=Text(Retention()+"  ▾",18,Blue,true);
+        p.Children.Add(Link(retain,"How many backups to keep",async ()=>{
+            var choice=await Dialogs.Choose("Keep how many verified copies?",new[]{"All","10","25","50"},s=>s).ShowDialog<string?>(d);
+            if(choice==null)return;
+            if(choice!="All" && !await Confirm(d,"Remove older backups during cleanup?","Allow automatic removal"))return;
+            keep=choice=="All"?0:int.Parse(choice);
             retain.Text=Retention()+"  ▾";
         }));
+        p.Children.Add(Text("A limit can remove older copies after a new backup. Choose Keep during cleanup to save a copy.",17));
+        p.Children.Add(Guide.LinkTo(d,Topic.Backups,"Backups and recovery  ›"));
         p.Children.Add(DoubleRule());
-        p.Children.Add(Caps("General"));
-        var remember = Tick(p,"Remember the campaign, page and selected save",options.Remember);
-        var plain = Tick(p,"Use a simple map without terrain",options.PlainMap);
-        if (profile == null && OperatingSystem.IsWindows()) {
-            p.Children.Add(ActionButton("Start with Windows…",async () => {
-                try { await Startup(d); } catch { await Message(d,"Startup","Couldn’t update the startup shortcut."); }
-            }));
-        }
-        p.Children.Add(Text("Your journal, review copies and limited error log stay on this computer. No telemetry.",17));
+        p=other;
+        var remember=Tick(p,"Remember the campaign, page and selected save",options.Remember);
+        var plain=Tick(p,"Use a simple map without terrain",options.PlainMap);
+        p.Children.Add(Text("Your journal, waiting saves and short error log stay on this computer.",17));
         p.Children.Add(Text(local.Home,16));
-        p.Children.Add(ActionButton("Open local data folder",() => {
-            try {Directory.CreateDirectory(local.Home);OpenDirectory(local.Home);} catch { }
+        p.Children.Add(ActionButton("Open local data folder",()=>{
+            try{Directory.CreateDirectory(local.Home);OpenDirectory(local.Home);}
+            catch{status.Text="Couldn’t open the local folder. Check your folder permissions.";}
         }));
-        var status = Text("",17,Wine);
-        p.Children.Add(status);
-        p.Children.Add(ActionButton("Save settings",async () => {
-            var updated = options with { Last = remember.IsChecked==true ? options.Last : null,
-                LastTip = remember.IsChecked==true ? options.LastTip : null, Recording=record.IsChecked==true, Saves=saves, Module=module,
-                Tray=hide.IsChecked==true, Notifications=notices.IsChecked==true, Backups=backups.IsChecked==true,
-                Destination=folder, Keep=keep, Remember=remember.IsChecked==true, PlainMap=plain.IsChecked==true };
-            if (updated.Recording && (saves == null || module == null || !File.Exists(Path.Join(module,"item_kinds1.txt")))) {
-                status.Text="Choose the save folder and the game’s Modules / Native directory.";return;
+        p.Children.Add(ActionButton("Manage campaigns",()=>{d.Close();Manage();}));
+        p=advanced;
+        body.Children.Add(basic);
+        var toggle=Text("Advanced settings  ▾",18,Blue,true);
+        void Expand(bool open){
+            // Applying templates to off-screen controls delays the simple view.
+            if(open && p.Parent==null)body.Children.Add(p);
+            basic.IsVisible=!open;p.IsVisible=open;
+            toggle.Text=open?"‹ Simple settings":"Advanced settings  ▾";
+            if(body.Parent is ScrollViewer scroll)scroll.ScrollToHome();
+        }
+        var bottom=new StackPanel{Spacing=4};
+        bottom.Children.Add(status);
+        bottom.Children.Add(Link(toggle,"Advanced settings",()=>Expand(!p.IsVisible)));
+        var save=Primary("Save settings",async ()=>{
+            var updated=options with {Last=remember.IsChecked==true?options.Last:null,
+                LastTip=remember.IsChecked==true?options.LastTip:null,Recording=record.IsChecked==true,Saves=saves,Module=module,
+                CloseChosen=hide.IsChecked==true || options.CloseChosen || options.Tray,
+                Tray=record.IsChecked==true && hide.IsChecked==true,Notifications=notices.IsChecked==true,Backups=backups.IsChecked==true,
+                Destination=folder,Keep=keep,Remember=remember.IsChecked==true,PlainMap=plain.IsChecked==true};
+            if(updated.Recording && (saves==null || !Directory.Exists(saves) || module==null || !WarbandFolders.Supported(module))){
+                status.Text="Choose the Native save folder and the game’s Modules / Native folder before recording.";
+                Switch(0);Expand(true);return;
             }
             try {
-                if (updated.Backups) {
-                    var shelf = new BackupShelf(local,updated);
-                    shelf.CheckFolder(shelf.Folder);
-                    if (!Directory.Exists(folder) && folder != local.DefaultBackups) throw new IOException();
+                if(updated.Backups){
+                    var shelf=new BackupShelf(local,updated);shelf.CheckFolder(shelf.Folder);
+                    if(!Directory.Exists(folder) && folder!=local.DefaultBackups)throw new IOException();
                 }
-                if (damagedSettings && File.Exists(local.Settings))
+                if(updated.Recording && (!options.Recording || configure || saves!=options.Saves || module!=options.Module)){
+                    var plan=await SetupRecording(updated).ShowDialog<Preferences?>(d);
+                    if(plan==null)return;
+                    updated=plan;
+                }
+                if(!updated.Recording)updated=updated with{Follow=null,AutoContinue=false};
+                if(damagedSettings && File.Exists(local.Settings))
                     File.Copy(local.Settings,local.Settings+"."+Guid.NewGuid().ToString("N")+".old");
                 LocalFiles.Write(local.Settings,updated);
                 damagedSettings=false;
+                if(!options.Recording || !updated.Recording || configure)paused=false;
                 options=updated;
-                paused=false;
                 ReleaseAtlas();
                 d.Close();
                 await RestartRecording();
-            } catch (Exception e) { local.Log("Settings",e); status.Text="Check the folder locations. Use a local backup directory outside the game and its saves."; }
-        }));
-        p.Children.Add(ActionButton("Cancel",()=>d.Close()));
+            }catch(Exception e){local.Log("Settings",e);status.Text="Check folder permissions. Choose a backup folder outside Warband and its saves.";}
+        });
+        bottom.Children.Add(Actions(save,ActionButton("Cancel",()=>d.Close())));
+        void Caption(){
+            var text=record.IsChecked==true && !options.Recording?"Set up recording  ›":"Save settings";
+            ((TextBlock)save.Content!).Text=text;
+            Avalonia.Automation.AutomationProperties.SetName(save,text);
+        }
+        save.Width=225;
+        record.IsCheckedChanged+=(_,_)=>Caption();Caption();
+        Setup(d,"Settings",body,580,bottom);
         return d;
     }
 
@@ -132,55 +207,6 @@ sealed partial class JournalWindow
         await Message(parent,"Startup",prior ? "Sign-in shortcut removed." : "The shortcut is in your Windows Startup folder. Use the same setting to remove it.");
     }
 
-    async void Backups()
-    {
-        try {
-            var shelf = new BackupShelf(local,options);
-            var entries = await Task.Run(()=>shelf.List());
-            var d = new Window();
-            var p = new StackPanel {Spacing=10};
-            Setup(d,"Recovery copies",p,560);
-            p.Children.Add(Text($"{JournalText.Count(entries.Length,"copy","copies")} · {entries.Sum(x=>x.Record?.Size??0)/1048576d:N1} MiB",20,Wine,true));
-            p.Children.Add(Text("History alone cannot restore a save. Export a verified copy to a separate folder before moving it into a free game slot.",18));
-            p.Children.Add(ActionButton("Backup settings",()=>{ d.Close(); Settings(); }));
-            if (Directory.Exists(shelf.Folder)) p.Children.Add(ActionButton("Open backup folder",()=> {
-                try { OpenDirectory(shelf.Folder); } catch { d.Close(); }
-            }));
-            foreach (var item in entries) {
-                string title = item.Record is {} r ? $"{r.Campaign} · {r.Player} · {r.Day} {r.Time} · {r.Size/1048576d:N1} MiB · {item.Status}" : "Unreadable entry";
-                p.Children.Add(Rule());
-                p.Children.Add(Link(Text(title + (item.Protected ? " · protected" : "") + "  ›",19,Blue,true), title, () => {
-                    d.Close(); ReviewCopy(shelf,item);
-                }));
-            }
-            p.Children.Add(ActionButton("Close",()=>d.Close()));
-            await d.ShowDialog(this);
-        } catch (Exception e) { await Error(e); }
-    }
-
-    async void ReviewCopy(BackupShelf shelf,BackupEntry item)
-    {
-        try {
-            var check=await Task.Run(()=>shelf.Verify(item));
-            var r=check.Record;
-            if (r==null || check.Status!="Verified") {
-                await Message(this,"Verification",check.Status+" · Keep any surviving files for inspection."); return;
-            }
-            var actions = new List<string>{"Export verified copy"};
-            if(check.Managed) {
-                actions.Add(check.Protected ? "Unprotect" : "Protect");
-                if(!check.Protected) actions.Add("Remove this copy");
-            }
-            var action = await Dialogs.Choose($"Verified · {r.Slot} · {r.CapturedUtc.ToLocalTime():g}",actions,x=>x).ShowDialog<string?>(this);
-            if(action=="Export verified copy" && await Pick(this,"Choose a separate recovery folder") is {} folder) {
-                string file=await Task.Run(()=>shelf.Export(check,folder));
-                await Message(this,"Recovery copy verified","Exported " + Path.GetFileName(file) + ". Close Warband and copy this file to an unused numbered slot. Never replace a save you need.");
-            } else if(action=="Remove this copy" && await Confirm(this,"Permanently remove this recovery copy?","Remove only this backup"))
-                await Task.Run(()=>shelf.Remove(check));
-            else if(action is "Protect" or "Unprotect") await Task.Run(()=>shelf.Protect(check,action=="Protect"));
-        } catch(Exception e){ await Error(e); }
-    }
-
     async void Manage()
     {
         try {
@@ -206,6 +232,8 @@ sealed partial class JournalWindow
         } catch(Exception e){await Error(e);}
     }
 
-    void Help() => _ = Message(this,"Using the journal",
-        "Choose Import Save and select a Native 1.174 slot in Documents / Mount&Blade Warband Savegames / Native. Each record is one saved moment. Choose its previous save to continue that timeline. If you reloaded, choose the earlier parent or start a separate timeline.\n\nRecording only runs while Chronicle is open. Enable it in Settings, then use Recording and review to link a slot. Backups are separate full copies. Use Backups to export a verified copy.\n\nRealm opens the Atlas. Borders are estimates between settlements. Export saves a book or picture to a local folder. To report a problem, use the project link under About and credits. Leave out private saves and logs.");
+    void Help() {
+        if(!ReadingBook && atlas!=null)atlas.Stop();
+        Guide.Open(this,!ReadingBook && atlas!=null?Topic.Atlas:Topic.Contents);
+    }
 }

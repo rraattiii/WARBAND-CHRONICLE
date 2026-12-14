@@ -90,9 +90,9 @@ sealed partial class JournalWindow
             panel.Children.Add(Text(Entry.Choice(e.Info),18));
             panel.Children.Add(field);
             panel.Children.Add(Text("This note belongs to this save. Books leave it out unless you choose to include notes.",17));
-            panel.Children.Add(ActionButton("Save note",()=>d.Close("save")));
+            Avalonia.Automation.AutomationProperties.SetName(field,"Personal note");
             if(e.Save.Note!=null)panel.Children.Add(ActionButton("Remove note",()=>d.Close("remove")));
-            Setup(d,"Personal note",panel,515);
+            Setup(d,"Personal note",panel,515,Actions(Primary("Save note",()=>d.Close("save")),ActionButton("Cancel",()=>d.Close())));
             var action=await d.ShowDialog<string?>(this);
             if(action==null)return;
             string? text=action=="remove"?null:field.Text;

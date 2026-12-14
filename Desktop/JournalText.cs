@@ -21,6 +21,11 @@ static class JournalText
         $"{Digits(n)} {(n == 1 ? singular : plural ?? singular + "s")}";
     public static string Coins(long n) => Count(n, "denar");
 
+    static readonly string[] Small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+                                     "nine", "ten", "eleven", "twelve"];
+    public static string Number(long n) => n >= 0 && n < Small.Length ? Small[n] : Digits(n);
+    public static string Initial(string word) => char.ToUpperInvariant(word[0]) + word[1..];
+
     public static string PayEstimate(double? weeks)
     {
         if (weeks == null) return "The company draws no weekly wages.";

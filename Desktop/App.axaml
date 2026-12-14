@@ -21,7 +21,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.ink:pointerover:not(.key)">
-      <Setter Property="Opacity" Value="0.78" />
+      <Setter Property="Opacity" Value="0.88" />
     </Style>
     <Style Selector="Button.key">
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -67,12 +67,91 @@
       <Setter Property="FontSize" Value="19" />
     </Style>
     <Style Selector="Button.ink:disabled">
-      <Setter Property="Opacity" Value="0.4" />
+      <Setter Property="Opacity" Value="0.62" />
     </Style>
-    <Style Selector="Button.ink:focus-visible, RadioButton.destination:focus-visible">
+    <Style Selector="CheckBox">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Grid ColumnDefinitions="Auto,*" Margin="2,3" Background="Transparent">
+            <Border Width="19" Height="19" BorderThickness="2" BorderBrush="#714923" Background="#80FFEBB9" Margin="1,0,10,0">
+              <Path Name="Check" IsVisible="False" Data="M 2 7 L 6 11 L 13 2" Stroke="#802119" StrokeThickness="2.7"/>
+            </Border>
+            <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
+          </Grid>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="CheckBox:checked /template/ Path#Check">
+      <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="CheckBox:disabled">
+      <Setter Property="Opacity" Value="0.64"/>
+    </Style>
+    <Style Selector="ScrollBar:vertical">
+      <Setter Property="Width" Value="17"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="#35603917" BorderBrush="#886542" BorderThickness="1" Padding="2">
+            <Track Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True"
+                   Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
+                   Value="{TemplateBinding Value, Mode=TwoWay}" ViewportSize="{TemplateBinding ViewportSize}">
+              <Track.DecreaseButton><RepeatButton Name="PART_PageUpButton" Opacity="0" Focusable="False"/></Track.DecreaseButton>
+              <Track.Thumb>
+                <Thumb MinHeight="29" Cursor="Hand" Background="#81502B">
+                  <Thumb.Template>
+                    <ControlTemplate>
+                      <Border Background="{TemplateBinding Background}" BorderBrush="#492D1C" BorderThickness="1">
+                        <Border BorderBrush="#ECC686" BorderThickness="1,1,0,0">
+                          <Border Height="5" BorderBrush="#FFE5A1" BorderThickness="0,1"/>
+                        </Border>
+                      </Border>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+              <Track.IncreaseButton><RepeatButton Name="PART_PageDownButton" Opacity="0" Focusable="False"/></Track.IncreaseButton>
+            </Track>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ScrollBar /template/ RepeatButton">
+      <Setter Property="Template"><ControlTemplate><Border Background="Transparent"/></ControlTemplate></Setter>
+    </Style>
+    <Style Selector="ScrollBar /template/ Thumb:pointerover">
+      <Setter Property="Background" Value="#68301F"/>
+    </Style>
+    <Style Selector="Button.ink:pressed:not(.key), CheckBox:pressed, RadioButton:pressed">
+      <Setter Property="Opacity" Value="0.72"/>
+    </Style>
+    <Style Selector="CheckBox:pointerover /template/ Border, RadioButton.destination:pointerover /template/ Border">
+      <Setter Property="BorderBrush" Value="#882D1B"/>
+    </Style>
+    <Style Selector="TextBox, ComboBox, ToolTip">
+      <Setter Property="FontFamily" Value="avares://WarbandChronicle/Assets#Alegreya"/>
+      <Setter Property="FontSize" Value="18"/>
+      <Setter Property="Foreground" Value="#321E0E"/>
+      <Setter Property="Background" Value="#F0DBB2"/>
+      <Setter Property="BorderBrush" Value="#805324"/>
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement, TextBox:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="#FFF0C9"/>
+      <Setter Property="BorderBrush" Value="#75261B"/>
+    </Style>
+    <Style Selector="Button.target">
+      <Setter Property="BorderBrush" Value="#AF451A"/>
+      <Setter Property="BorderThickness" Value="3"/>
+      <Setter Property="Background" Value="#F0C681"/>
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="BorderBrush" Value="#852C20"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="8,4"/>
+    </Style>
+    <Style Selector="Button.ink:focus-visible, RadioButton.destination:focus-visible, CheckBox:focus-visible">
       <Setter Property="FocusAdorner">
         <Template>
-          <Border BorderBrush="#3682AB" BorderThickness="3" Margin="-2" />
+          <Border BorderBrush="#194561" BorderThickness="3" Margin="-2" />
         </Template>
       </Setter>
     </Style>

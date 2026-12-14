@@ -1,0 +1,16 @@
+# Keep build inputs identical in Windows and Unix source archives.
+*.cs text eol=lf
+*.csproj text eol=lf
+*.props text eol=lf
+*.axaml text eol=lf
+*.json text eol=lf
+*.ps1 text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.svg text eol=lf
+*.yml text eol=lf
+*.jpg binary
+*.png binary
+*.ico binary
+*.gif binary
+*.ttf binary

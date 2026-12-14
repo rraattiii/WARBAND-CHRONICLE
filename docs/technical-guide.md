@@ -6,7 +6,9 @@ Run build and test commands from the repository root. The examples use PowerShel
 
 ## Build the Windows ZIP
 
-Run `.\tools\Build-Windows.ps1` to create `Desktop\bin\Windows\WarbandChronicle-0.9.0-beta.1-win-x64.zip`. Use `-Destination` to choose another output folder. The script publishes a self-contained Windows x64 application, assembles the ZIP from an explicit list of files and prints the SHA-256 hash. It does not publish a GitHub release.
+Use a clean Git checkout, PowerShell 7 and the SDK pinned in [global.json](../tools/release/global.json). Run `./tools/Build-Windows.ps1` to create `Desktop/bin/Windows/WarbandChronicle-0.9.0-beta.4-win-x64.zip` and its SHA-256 file. The script packages committed sources and refuses to overwrite an existing version. Use `-Destination` for a new output folder. See the [release procedure](release.md) for reproducibility and attestation checks.
+
+Run `dotnet run --file tests/Onboarding.cs -c Release` to verify the welcome page, menus, credits, tour and optional external link. The tests use a simulated browser. Apply the [optional creator support standard](creator-support.md) when reviewing a new distribution channel.
 
 Extract the ZIP before starting the app. Keep `Assets` and `Licenses` beside the executable. On first run the .NET host unpacks native libraries under the user's temporary directory. The app stores campaign history separately in local application data. Rebuild the archive with an up-to-date SDK to include runtime fixes.
 
@@ -39,7 +41,7 @@ The desktop and CLI share the same local database, parser and history rules. The
 - **Realm → Settlements** shows the selected save. Search by displayed place name, choose a group and kingdom, then use the order menu to sort. Choose the same order again to reverse it. **New owners** compares holders with the preceding save. **Changed hands** also includes a change of kingdom. **My Fiefs** follows your holdings on this timeline. Open a place for the linked kingdom, owner, village affiliation, troop roll and history. Kingdom and noble details also list their holdings. Launch the desktop with `--settlements` after the optional profile to open this section directly.
 - **Realm → Nobility** lists Native lords, claimants and companions serving as kingdom heroes. Search matches any part of a displayed name, ignoring case and surrounding spaces. Only searches starting with `trp_` match internal ID prefixes. Searching for `King` finds names containing that text. **Rulers** uses the current faction leaders regardless of title. Select a column to sort, combine a group with a saved faction, or open a row for its history. **Changed** compares with the preceding save. **Overview** counts the selected roster and shows the largest changes along its ancestry.
 - **Quests** lists active and recorded outcomes. A previous objective is identified when recovered from an earlier save on this timeline.
-- **Import Save** opens the import dialog. Choose a save and check the suggested Native folder. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
+- **Find my saves** on Welcome or **Import Save** in the journal opens save discovery. Choose a save and check the suggested Native folder. Choose a new label, explicitly select a parent in the current campaign, or start a separate timeline. A duplicate keeps the existing entry. A rejected save leaves the current selection intact.
 
 The desktop uses [Avalonia](https://www.nuget.org/packages/Avalonia/12.2.1) with native Windows file pickers. See [asset credits](../Desktop/Assets/SOURCES.md) and the [font license](../Desktop/Assets/OFL.txt). The CLI remains a separate build without desktop dependencies.
 

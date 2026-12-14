@@ -2,13 +2,15 @@
 
 <p align="center"><em>A free companion for Mount &amp; Blade: Warband that keeps a history of your campaign.</em></p>
 
-<p align="center"><strong>Windows beta in review</strong> · Public download coming after approval</p>
+<p align="center"><strong><a href="https://kotchuashvili.com/projects/warband-chronicle/">Download for Windows</a></strong> · <a href="https://www.patreon.com/Strelok933">Support on Patreon</a></p>
 
 Import a save to start your journal. Add another to see how your company, your fortune and the kingdoms of Calradia have changed. You can turn back to any recorded day or unfold the Atlas and watch the borders move.
 
 [![The Atlas of Calradia showing changes of allegiance in a fictional campaign](docs/screenshots/atlas.png)](docs/screenshots/atlas.png)
 
-[Watch five fictional saves on the Atlas](docs/screenshots/atlas-playback.gif) · [Read the player’s guide](docs/player-guide.md)
+[Watch five fictional saves on the Atlas](docs/screenshots/atlas-playback.gif) · [Read the player’s guide](docs/player-guide.md) · [Frequently asked questions](docs/faq.md)
+
+For **Warband Native 1.174** on **64-bit Windows**. Your original saves stay untouched. Choose **How it works** or press **F1** in the journal for illustrated offline help.
 
 The previews use fictional records. In your campaign, the Atlas places settlements at their recorded locations and estimates borders. A change between two saves tells you who took control, but it cannot tell you how or exactly when.
 
@@ -25,11 +27,11 @@ The previews use fictional records. In your campaign, the Atlas places settlemen
 
 ## Getting started
 
-The first public ZIP will appear on [GitHub Releases](https://github.com/rraattiii/WARBAND-CHRONICLE/releases) after review. The current **0.9.0-beta.1** candidate is unsigned. It includes the .NET runtime and needs no installer, account or administrator access in normal use.
+Get the published ZIP and its matching checksum from the [project page](https://kotchuashvili.com/projects/warband-chronicle/). The Windows beta is unsigned. It includes the .NET runtime and needs no installer, account or administrator access in normal use.
 
 1. Extract the Windows x64 ZIP and double-click **WarbandChronicle.exe**.
-2. Choose **Find my saves**, or try **Explore a fictional campaign** without a save.
-3. Select a **Warband Native 1.174** single-player save, confirm the game folder and name your campaign.
+2. Choose **Find my saves**, or try **Explore an example campaign** without a save.
+3. Select a **Warband Native 1.174** single-player save, check the details and choose **Open this campaign**.
 4. Import another save when you’re ready. If you reloaded an older game, choose the entry you continued from to keep both timelines.
 
 Chronicle looks for your saves and Native files automatically. You can also choose the folders yourself. Mods, older versions and other operating systems are outside the supported configuration.
@@ -38,7 +40,7 @@ Chronicle looks for your saves and Native files automatically. You can also choo
 
 Chronicle reads your saves without changing them or accessing game memory. History stays in local application data on your PC. The app works offline, with no ads or telemetry.
 
-**Automatic recording is optional.** Keep Chronicle running, select the save folder and link a numbered slot to continue one timeline. Unfamiliar saves wait for review. Unlink before reloading an earlier game. Rapid overwrites can leave gaps and the journal cannot reconstruct missed saves.
+**Automatic recording is optional.** Choose it in Settings and keep Chronicle running. Captured saves wait for confirmation by default. Closing to the notification area can keep Chronicle running. **Exit Chronicle** stops recording. Automatic continuation of a chosen slot can miss a reload. Rapid overwrites can leave gaps.
 
 **Recovery copies are a separate option.** Enable backups and choose a local folder with enough space. Chronicle can verify a copy and export it to a safe location. The journal alone cannot restore your game.
 
@@ -58,10 +60,10 @@ These screenshots show the desktop app with a fictional campaign. Select any ima
 
 ## Support development
 
-Warband Chronicle is free and will remain free. If you’d like to support my work and future projects, you can join my [Patreon](https://www.patreon.com/cw/Strelok933).
+I make free tools for people who still enjoy older games. If you enjoy Warband Chronicle and would like to support my future projects, you can find me on [Patreon](https://www.patreon.com/Strelok933). Everything I make will remain free.
 
 ---
 
 Warband Chronicle is an unofficial companion for Mount & Blade: Warband.
 
-[Technical guide](docs/technical-guide.md) · [Art and font credits](Desktop/Assets/SOURCES.md)
+[Technical guide](docs/technical-guide.md) · [Release procedure](docs/release.md) · [Art and font credits](Desktop/Assets/SOURCES.md)

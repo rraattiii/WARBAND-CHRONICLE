@@ -36,6 +36,14 @@ try {
     Check(Find() == new WarbandFolders(saves, module), "Alternate Steam library with spaces");
     Check(WarbandFolders.Find([], [game], []) == new WarbandFolders(null, module), "Direct install");
     Check(WarbandFolders.Find([], [], [library]).Module == module, "Default Steam library");
+    var alias=Path.Join(game,".");
+    Check(WarbandFolders.Locate([documents,Path.Join(documents,".")],[game,alias],[steam]).Modules.Length==1,
+        "One install exposed by two paths must not require a choice");
+    var other=Path.Join(root.FullName,"Other");var alternative=Path.Join(other,"Modules","Native");
+    Directory.CreateDirectory(alternative);
+    foreach(var file in Directory.GetFiles(module))File.Copy(file,Path.Join(alternative,Path.GetFileName(file)));
+    var detected=WarbandFolders.Locate([documents],[other,game],[]);
+    Check(detected.Modules.Length==2 && detected.Defaults.Module==null,"Never silently pick one of two installations");
     Check(!Directory.EnumerateFileSystemEntries(saves).Any(), "An empty save directory must stay empty");
     Console.WriteLine("Folder detection and manual fallback checks passed.");
 } finally {

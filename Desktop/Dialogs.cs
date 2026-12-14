@@ -10,27 +10,65 @@ namespace WarbandChronicle;
 
 static class Dialogs
 {
-    public static void Setup(Window window, string title, Control content, double height)
+    // At high Windows scaling the usable area can be narrower than one row of
+    // actions. Keep scrollable content and pinned actions in the same coordinate system.
+    internal static void FitWindow(Window window,double minWidth,double minHeight)
+    {
+        window.MinWidth=420;
+        window.MinHeight=220;
+        if(window.Content is not Control content)return;
+        window.Content=null;
+        window.Content=new SmallWindow(minWidth,minHeight){Child=content};
+    }
+
+    sealed class SmallWindow(double minWidth,double minHeight):Decorator
+    {
+        double Scale(Size size)=>Math.Min(1,Math.Min(size.Width/minWidth,size.Height/minHeight));
+        protected override Size MeasureOverride(Size available)
+        {
+            var factor=Scale(available);
+            if(Child==null || factor<=0)return default;
+            Child.Measure(new Size(available.Width/factor,available.Height/factor));
+            return new Size(Child.DesiredSize.Width*factor,Child.DesiredSize.Height*factor);
+        }
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var factor=Scale(finalSize);
+            if(Child!=null && factor>0){
+                Child.RenderTransformOrigin=RelativePoint.TopLeft;
+                Child.RenderTransform=factor<1?new ScaleTransform(factor,factor):null;
+                Child.Arrange(new Rect(0,0,finalSize.Width/factor,finalSize.Height/factor));
+            }
+            return finalSize;
+        }
+    }
+
+    public static void Setup(Window window, string title, Control content, double height, Control? footer = null)
     {
         window.Title = "Warband Chronicle";
         window.Width = 620;
         window.Height = height;
-        window.MinWidth = 420;
+        window.MinWidth = 605;
         window.MinHeight = 200;
         window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
         window.Opened += (_, _) => {
             if (window.Screens.ScreenFromWindow(window) is not { } screen) return;
             window.MaxHeight = Math.Max(200,screen.WorkingArea.Height / screen.Scaling - 52);
             window.MaxWidth = Math.Max(420,screen.WorkingArea.Width / screen.Scaling - 28);
+            window.MinWidth=Math.Min(window.MinWidth,window.MaxWidth);
         };
         window.Background = Brush.Parse("#4E2216");
         window.FontFamily = Book;
         var panel = Ink.Grid(rows: "Auto,*");
         panel.Margin = new Thickness(28, 20);
-        var heading = Text(title, 32, Brown, true);
+        var heading = Text(title, 30, Wine, true);
         heading.Margin = new Thickness(0, 0, 0, 12);
         panel.Place(heading);
-        if (content is StackPanel list && list.Children.LastOrDefault() is StackPanel { Orientation: Orientation.Horizontal } actions) {
+        if(footer!=null) {
+            panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            footer.Margin=new Thickness(0,10,0,0);
+            panel.Place(footer,row:2);
+        } else if (content is StackPanel list && list.Children.LastOrDefault() is StackPanel { Orientation: Orientation.Horizontal } actions) {
             list.Children.Remove(actions);
             panel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             actions.Margin = new Thickness(0,10,0,0);
@@ -45,9 +83,22 @@ static class Dialogs
                 Background = new ImageBrush(BookArt.DialogPaper) { Stretch = Stretch.Fill }, Child = panel
             }
         };
+        FitWindow(window,605,Math.Min(height,365));
         window.KeyDown += (_, e) => {
-            if (e.Key == Avalonia.Input.Key.Escape && !e.Handled) window.Close();
+            if(e.Handled)return;
+            if(e.Key==Avalonia.Input.Key.F1 && window is not Guide){
+                e.Handled=true;
+                Guide.Open(window);
+            }
+            if(e.Key==Avalonia.Input.Key.Escape){e.Handled=true;window.Close();}
         };
+    }
+
+    public static StackPanel Actions(params Control[] controls)
+    {
+        var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=10};
+        foreach(var control in controls)row.Children.Add(control);
+        return row;
     }
 
     public static Button ActionButton(string label, Action action)
@@ -57,23 +108,30 @@ static class Dialogs
         return button;
     }
 
+    public static Button Primary(string label,Action action)
+    {
+        var button=ActionButton(label,action);
+        button.Classes.Add("selected");
+        return button;
+    }
+
     public static Task Message(Window owner, string title, string message)
     {
         var window = new Window();
-        var items = new StackPanel { Spacing = 20 };
+        var items = new StackPanel { Spacing = 12 };
         items.Children.Add(Text(message, 19));
-        items.Children.Add(ActionButton("Close", () => window.Close()));
-        Setup(window, title, items, 250);
+        Setup(window, title, items, Math.Clamp(224 + message.Length / 52 * 28,240,450), ActionButton("Close", () => window.Close()));
         return window.ShowDialog(owner);
     }
 
-    public static Window Choose<T>(string title, IEnumerable<T> options, Func<T, string> name) where T : class
+    public static Window Choose<T>(string title, IEnumerable<T> options, Func<T, string> name,
+        Func<T, Button?>? customLink = null) where T : class
     {
         var window = new Window();
         var items = new StackPanel();
         foreach (var option in options) {
             string label = name(option);
-            var b = Link(Text(label, 19, Blue, true), label, () => window.Close(option));
+            var b = customLink?.Invoke(option) ?? Link(Text(label, 19, Blue, true), label, () => window.Close(option));
             b.Classes.Add("choice");
             b.HorizontalAlignment = HorizontalAlignment.Stretch;
             b.Padding = new Thickness(4, 12);
@@ -83,24 +141,37 @@ static class Dialogs
         items.Children.Add(DoubleRule());
         var cancel = ActionButton("Cancel", () => window.Close());
         cancel.Margin = new Thickness(0, 14, 0, 0);
-        items.Children.Add(cancel);
-        Setup(window, title, items, Math.Clamp(139 + items.Children.Count * 29, 270, 480));
+        Setup(window, title, items, Math.Clamp(168 + items.Children.Count * 29, 270, 540), cancel);
         return window;
     }
 
-    public static Window CampaignPicker(List<CampaignInfo> options) =>
-        Choose("Choose a campaign", options,
-            c => $"{c.Campaign}    ·    {Count(c.SnapshotCount, "save")}");
-    public static Task<CampaignInfo?> SelectCampaign(Window owner, List<CampaignInfo> options) =>
-        CampaignPicker(options).ShowDialog<CampaignInfo?>(owner);
+    public static async Task<CampaignInfo?> SelectCampaign(Window owner,List<CampaignInfo> options,string? profile)
+    {
+        var descriptions=await Task.Run(()=>{
+            using var store=new HistoryStore(profile);
+            return options.ToDictionary(c=>c.Id,c=>{
+                var rows=store.Snapshots(c.Campaign);
+                var latest=rows.MaxBy(r=>r.GameTicks);
+                return latest==null?c.Campaign:
+                    $"{c.Campaign}   ·   {Count(CampaignHistory.Tips(rows).Count(),"timeline")}\n{Entry.Choice(latest)}";
+            });
+        });
+        return await Choose("Choose a campaign",options,c=>descriptions[c.Id]).ShowDialog<CampaignInfo?>(owner);
+    }
 
     public static Task<SnapshotInfo?> SelectTip(Window owner, SnapshotInfo[] tips) =>
-        Choose("Choose a timeline", tips, Entry.Choice).ShowDialog<SnapshotInfo?>(owner);
+        Choose("Choose a timeline", tips, s=>$"Timeline {Array.IndexOf(tips,s)+1}   ·   {Entry.Choice(s)}").ShowDialog<SnapshotInfo?>(owner);
 
     public static Task<SnapshotInfo?> SelectParent(Window owner, List<SnapshotInfo> rows) =>
-        Choose("Choose the previous save", rows.AsEnumerable().Reverse(), Entry.Choice).ShowDialog<SnapshotInfo?>(owner);
+        Choose("Choose the previous save", rows.AsEnumerable().Reverse(), s=>$"Entry {rows.IndexOf(s)+1}   ·   {Entry.Choice(s)}").ShowDialog<SnapshotInfo?>(owner);
 
     public static async Task Credits(Window owner)
+    {
+        var dialog=await CreditsPage();
+        if(owner.IsVisible)await dialog.ShowDialog(owner);
+    }
+
+    internal static async Task<Window> CreditsPage()
     {
         var window = new Window();
         var body = new StackPanel { Spacing = 12 };
@@ -110,215 +181,16 @@ static class Dialogs
         body.Children.Add(Text("Strelok  ·  Version " + version,18,Wine,true));
         body.Children.Add(Text("Project and issue tracker",19,Blue,true));
         body.Children.Add(new SelectableTextBlock { Text = "https://github.com/rraattiii/WARBAND-CHRONICLE", FontSize = 17 });
-        body.Children.Add(Text("Warband Chronicle is free. Support for future projects is optional.",18));
-        body.Children.Add(new SelectableTextBlock { Text = "https://www.patreon.com/cw/Strelok933", FontSize = 17 });
+        body.Children.Add(Text("I make free tools for people who still enjoy older games. If you enjoy Warband Chronicle and would like to support my future projects, you can find me on Patreon. Everything I make will remain free.",18));
+        body.Children.Add(CreatorSupport.Link());
+        body.Children.Add(Rule());
         foreach (var file in new[] { "SOURCES.md", "OFL.txt" }) {
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", file);
             string credit = File.Exists(path) ? await File.ReadAllTextAsync(path) : $"{file} is missing.";
             body.Children.Add(Text(credit.Replace("## ", "").Replace("# ", ""), 18));
         }
-        Setup(window, "Sources & credits", body, 470);
-        await window.ShowDialog(owner);
-    }
-}
-
-sealed class ImportWindow : Window
-{
-    readonly string? profile;
-    readonly Journal journal;
-    readonly StackPanel fields = new() { Spacing = 10 };
-    readonly RadioButton create = new(), append = new(), branch = new(), restore = new();
-    readonly TextBlock parentChoice = Text("Choose the previous save  ▾", 18, Blue, true);
-    readonly TextBox label = new() { PlaceholderText = "Campaign name", Classes = { "parchment" } };
-    readonly Task<WarbandFolders> discovery;
-    readonly TextBlock fileName = Text("Choose a .sav file", 18);
-    readonly TextBlock folderName = Text("Choose Modules / Native in your game folder", 18);
-    readonly TextBlock status = Text("", 17, Wine);
-    SnapshotInfo? parent;
-    string? path, native;
-    bool busy;
-
-    public ImportWindow(string? profile, Journal journal, string? candidate = null)
-    {
-        this.profile = profile;
-        this.journal = journal;
-        var options = new LocalFiles(profile).Load(out _);
-        discovery = Task.Run(() => {
-            var found = WarbandFolders.Discover();
-            return new WarbandFolders(options.Saves ?? found.Saves, options.Module ?? found.Module);
-        });
-        if (candidate != null) { path = candidate; fileName.Text = Path.GetFileName(path); }
-        fields.Children.Add(Picker("Select save", fileName, PickFile));
-        fields.Children.Add(Picker("Native folder", folderName, PickFolder));
-        fields.Children.Add(Text("Chronicle reads a private copy. Your original save stays untouched.", 17, Blue));
-        fields.Children.Add(DoubleRule());
-        fields.Children.Add(Caps("Add to campaign"));
-        var parentButton = Link(parentChoice, "Choose the previous save", async () => {
-            var choice = await Dialogs.SelectParent(this, journal.Rows);
-            if (choice == null) return;
-            parent = choice;
-            parentChoice.Text = Entry.Choice(choice) + "  ▾";
-            status.Text = "";
-        });
-        parentButton.Classes.Add("choice");
-        parentButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        parentButton.Padding = new Thickness(4, 3);
-        parentButton.BorderBrush = Hairline;
-        parentButton.BorderThickness = new Thickness(0, 1, 0, 1);
-        void Option(RadioButton radio, string caption)
-        {
-            radio.Classes.Add("destination");
-            radio.Content = Text(caption, 19);
-            radio.GroupName = "destination";
-            radio.IsCheckedChanged += (_, _) => {
-                label.IsVisible = create.IsChecked == true;
-                parentButton.IsVisible = append.IsChecked == true;
-                status.Text = "";
-            };
-            fields.Children.Add(radio);
-        }
-        if (journal.Label != null) {
-            Option(append, $"Continue “{journal.Label}”");
-            Option(branch, "Start a new timeline in this campaign");
-            Option(restore, "Restore missing details from the original save");
-        }
-        Option(create, "Add a new campaign");
-        fields.Children.Add(parentButton);
-        fields.Children.Add(label);
-        (journal.Label == null ? create : append).IsChecked = true;
-        fields.Children.Add(status);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-        actions.Children.Add(Dialogs.ActionButton("Import Save", Submit));
-        actions.Children.Add(Dialogs.ActionButton("Cancel", () => Close()));
-        fields.Children.Add(actions);
-        Dialogs.Setup(this, "Import a Native save", fields, journal.Label == null ? 552 : 598);
-        if (journal.Campaigns.Count == 0) label.Text = "My campaign";
-        Opened += async (_, _) => {
-            var folders = await discovery;
-            if (path == null && folders.Saves != null)
-                fileName.Text = "Native save folder found. Choose a save.";
-            if (native == null && folders.Module != null)
-                SetModule(folders.Module, detected: true);
-            await Preview();
-        };
-        Closing += (_, e) => e.Cancel = busy;
-    }
-
-    static Control Picker(string name, TextBlock value, Action click)
-    {
-        var grid = Ink.Grid("168,*");
-        grid.Place(Dialogs.ActionButton(name, click));
-        value.Margin = new Thickness(9, 0);
-        grid.Place(value, 1);
-        return grid;
-    }
-
-    void SetModule(string directory, bool detected)
-    {
-        native = directory;
-        folderName.Text = detected ? "Native game files found" : directory;
-        ToolTip.SetTip(folderName, directory);
-    }
-
-    async Task<IStorageFolder?> StartingFolder(string? directory)
-    {
-        if (directory == null) return null;
-        try { return await StorageProvider.TryGetFolderFromPathAsync(directory); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
-            return null;
-        }
-    }
-
-    async void PickFile()
-    {
-        try {
-            using var start = await StartingFolder(path == null ? (await discovery).Saves : Path.GetDirectoryName(path));
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
-                Title = "Select a Native save", AllowMultiple = false, SuggestedStartLocation = start,
-                FileTypeFilter = [new FilePickerFileType("Warband save") { Patterns = ["*.sav"] }]
-            });
-            if (files.FirstOrDefault()?.TryGetLocalPath() is string file) {
-                path = file;
-                fileName.Text = Path.GetFileName(path);
-                await Preview();
-            }
-        } catch (Exception) { status.Text = "Couldn’t open the save picker. Try again."; }
-    }
-
-    async void PickFolder()
-    {
-        try {
-            using var start = await StartingFolder(native);
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions {
-                Title = "Choose the game’s Modules / Native folder", AllowMultiple = false, SuggestedStartLocation = start
-            });
-            if (folders.FirstOrDefault()?.TryGetLocalPath() is string dir) {
-                SetModule(dir, detected: false);
-                await Preview();
-            }
-        } catch (Exception) { status.Text = "Couldn’t open the folder picker. Try again."; }
-    }
-
-    async Task Preview()
-    {
-        string? source = path, module = native;
-        if (source == null || module == null) return;
-        try {
-            var parsed = await Task.Run(() => SaveParser.Read(source,module));
-            if (source == path && !busy)
-                fileName.Text = $"{parsed.Player} · {parsed.Native!.CampaignDate} {parsed.Native.CampaignTime} · Native";
-        } catch (Exception e) { if (!busy) status.Text = PlayerMessages.Import(e); }
-    }
-
-    async void Submit()
-    {
-        if (busy) return;
-        if (path == null || native == null) {
-            status.Text = path == null ? "Choose a save first." : "Choose the game’s Modules / Native folder.";
-            return;
-        }
-        bool newCampaign = create.IsChecked == true, continuing = append.IsChecked == true;
-        bool reprocess = restore.IsChecked == true;
-        if (continuing && parent == null) {
-            status.Text = "Choose the save you continued from, or start a new timeline.";
-            return;
-        }
-        string campaign = newCampaign ? label.Text?.Trim() ?? "" : journal.Label!;
-        if (campaign.Length == 0) { status.Text = "Give this campaign a name."; return; }
-        long? parentId = continuing ? parent!.Id : null;
-        busy = true;
-        fields.IsEnabled = false;
-        status.Text = "Reading save…";
-        try {
-            var local = new LocalFiles(profile);
-            var prefs = local.Load(out _);
-            bool backupFailed = false;
-            var result = await Task.Run(async () => {
-                using var captured = await Capture.Take(local,path,native,CancellationToken.None);
-                using var db = new HistoryStore(profile);
-                var added = db.Import(campaign,captured.Save,captured.Hash,parentId,!newCampaign && parentId == null && !reprocess,newCampaign,reprocess);
-                if (prefs.Backups) {
-                    try {
-                        new BackupShelf(local,prefs).CheckFolder(new BackupShelf(local,prefs).Folder,Path.GetDirectoryName(path));
-                        var info = db.Get(added.SnapshotId).Info;
-                        BackupShelf.Archive(local,prefs,captured,info,db.Campaigns().Single(c => c.Campaign == campaign).Id,
-                            Path.GetFileName(path),CampaignHistory.Lineage(db.Snapshots(campaign),info.Id)[0]);
-                    } catch (Exception e) { backupFailed = true; local.Log("Backup",e); }
-                }
-                if (!backupFailed && local.Pending().Contains(path) && LocalFiles.Hash(path) == captured.Hash &&
-                    Path.GetFileNameWithoutExtension(path)[5..] == captured.Hash) File.Delete(path);
-                return added;
-            });
-            if (backupFailed) await Dialogs.Message(this,"Backup unavailable",
-                "Your history is recorded. The recovery copy could not be verified. Check the backup folder and import this save again.");
-            busy = false;
-            Close(result);
-        } catch (Exception e) {
-            new LocalFiles(profile).Log("Import",e);
-            status.Text = PlayerMessages.Import(e);
-        } finally {
-            busy = false;
-            fields.IsEnabled = true;
-        }
+        body.Children.Add(Text("The portable ZIP includes third-party notices in the Licenses folder.",18));
+        Setup(window, "Sources & credits", body, 598,ActionButton("Close",()=>window.Close()));
+        return window;
     }
 }

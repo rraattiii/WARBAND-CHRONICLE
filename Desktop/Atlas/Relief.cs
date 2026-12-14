@@ -16,7 +16,6 @@ sealed class Relief : IDisposable
     public static Point World(Point p) => new(p.X / 4 - 194, 150 - p.Y / 4);
     const int Pixels = Width * Height;
     readonly byte[] surface = new byte[Pixels];
-    readonly int[] buffer = new int[Pixels];
     readonly int[] nearest = new int[Pixels];
     // Only pixels close to a settlement boundary can change boundary shading.
     readonly bool[] border = new bool[Pixels];
@@ -24,11 +23,34 @@ sealed class Relief : IDisposable
     readonly List<(int X, int Y, int Type, float Size, float Tilt)> signs = [];
     readonly (string Code, Point Position)[] sites;
     public bool HasTerrain { get; }
-    public Relief(string? file, Sheet? first)
+    public Relief(string? file, Sheet? first, bool example = false)
     {
         sites = (first??Sheet.Empty).Locations.Where(Located).OrderBy(s => s.Code,StringComparer.Ordinal).Select(s => (s.Code, PointOf(s))).ToArray();
         var elevation = new float[Pixels];
-        if (File.Exists(file)) {
+        if (example) {
+            // The Reed Coast is original geography, independent of any game installation.
+            Parallel.For(0,Height,new ParallelOptions {MaxDegreeOfParallelism=4},y=>{
+                double river=790+122*Math.Cos(.008*y)+18*Math.Cos(.04*y);
+                double shore=.05*Math.Sin(.047*y), wave=Math.Cos(y*.018);
+                for(int x=0;x<Width;x++){
+                    int i=y*Width+x;
+                    double bend=Math.Sin(x*.019+y*.009);
+                    double coast=Math.Pow((x-795)/774d,2)+Math.Pow((y-584)/560d,2)
+                        +.11*bend+shore+.02*Math.Cos(.13*x);
+                    double ridge=bend+wave+.28*Math.Sin(.12*x-.06*y);
+                    elevation[i]=(float)Math.Max(0,5*ridge);
+                    surface[i]=(byte)(coast>1 ? 0 : Math.Abs(x-river)<5 ? 8 : ridge>1.32 ? 1 : ridge<-.85 ? 10 : 3);
+                }
+            });
+            foreach(var site in sites) {
+                int cx=(int)site.Position.X,cy=(int)site.Position.Y;
+                for(int y=Math.Max(0,cy-58);y<Math.Min(Height,cy+58);y++)
+                for(int x=Math.Max(0,cx-58);x<Math.Min(Width,cx+58);x++)
+                    if(surface[y*Width+x]==0 && (x-cx)*(x-cx)+(y-cy)*(y-cy)<2800)
+                        surface[y*Width+x]=3;
+            }
+            HasTerrain=true;
+        } else if (File.Exists(file)) {
             try {
                 ReadGround(file, elevation);
                 HasTerrain = true;
@@ -118,6 +140,8 @@ sealed class Relief : IDisposable
             if (y<Height-1 && water[i]>water[i+Width]+1) water[i]=(byte)(water[i+Width]+1);
         }
         var positions=sites.Select(s=>Warp(s.Position)).ToArray();
+        // All samples on a scan line share the first shear.
+        var shift=Enumerable.Range(0,Height).Select(y=>Offset(y)).ToArray();
         Array.Fill(nearest,-1);
         // For each tile retain every possible winner. A warped sample is
         // within 40px of its unwarped tile centre (16 + 11 on each axis).
@@ -152,7 +176,8 @@ sealed class Relief : IDisposable
                             if(surface[i] is >=10 and <=13) shade-=10;
                             if(surface[i-1]==8 || surface[i-Width]==8 || surface[i+1]==8 || surface[i+Width]==8) shade-=29;
                         }
-                        var p=Warp(new Point(x,y));
+                        double xx=x+shift[y];
+                        var p=new Point(xx,y+Offset(xx+103));
                         double best=double.MaxValue;
                         foreach (int j in candidates) {
                             double dx=p.X-positions[j].X,dy=p.Y-positions[j].Y;
@@ -274,7 +299,13 @@ sealed class Relief : IDisposable
             double alpha=id<0 ? .1 : focus==null ? .41 : focus==id ? .54 : .15;
             return new SKColor(Limit(252+(ink.Red-252)*alpha),Limit(224+(ink.Green-224)*alpha),Limit(172+(ink.Blue-172)*alpha));
         }).ToArray();
+        // Both the export plate and the interactive map are packed BGRA.
+        // Fill disjoint rows directly, saving a second full-size pixel buffer.
+        if(bitmap.Width!=Width || bitmap.Height!=Height || bitmap.ColorType!=SKColorType.Bgra8888)
+            throw new ArgumentException("Unexpected map format.",nameof(bitmap));
+        int stride=bitmap.RowBytes;
         Parallel.For(0,Height,new ParallelOptions {MaxDegreeOfParallelism=4}, y=>{
+            var row=MemoryMarshal.Cast<byte,int>(bitmap.GetPixelSpan().Slice(y*stride,Width*4));
             for(int x=0;x<Width;x++) {
                 int i=y*Width+x, site=nearest[i];
                 float shade=tone[i];
@@ -292,10 +323,10 @@ sealed class Relief : IDisposable
                             || (x+2<Width && Across(i+2)) || (y+2<Height && Across(i+2))) shade-=24;
                     }
                 }
-                buffer[i]=unchecked((int)0xff000000) | Limit(c.Red+shade)<<16 | Limit(c.Green+shade)<<8 | Limit(c.Blue+shade);
+                row[x]=unchecked((int)0xff000000) | Limit(c.Red+shade)<<16 | Limit(c.Green+shade)<<8 | Limit(c.Blue+shade);
             }
         });
-        Marshal.Copy(buffer,0,bitmap.GetPixels(),buffer.Length);
+        bitmap.NotifyPixelsChanged();
         using var canvas=new SKCanvas(bitmap);
         if(signs.Count>0) {
             ornaments ??= DrawRelief();

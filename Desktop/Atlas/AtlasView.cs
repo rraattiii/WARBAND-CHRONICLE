@@ -19,7 +19,11 @@ sealed partial class AtlasView : UserControl
     readonly ScrollViewer register;
     readonly Relief map;
     readonly bool terrain;
-    readonly StackPanel ledger = new();
+    readonly StackPanel ledger = new(), details = new();
+    readonly StackPanel registerRows = new();
+    KingdomRow[]? currentRows;
+    readonly record struct KingdomRow(Kingdom Kingdom, bool Highlighted,
+        (int Count,int Change) Towns, (int Count,int Change) Castles, (int Count,int Change) Villages);
     internal readonly TimeRail Rail;
     readonly TextBlock position=Text("",17,Gold,true,23);
     readonly TextBlock notice=Text("",16,Gold,true,23);
@@ -78,7 +82,8 @@ sealed partial class AtlasView : UserControl
         sheet.Place(edge);
         var page=Ink.Grid(rows:"*,Auto");
         page.Margin=new Thickness(22,9,20,7);
-        register=Scroll(ledger);
+        // Keep unchanged kingdom controls attached during timeline and selection updates.
+        register=Scroll(new StackPanel { Children={ledger, registerRows, details} });
         register.Margin=new Thickness(0,0,0,5);
         page.Place(register);
         page.Place(Legend(),row:1);
@@ -134,7 +139,7 @@ sealed partial class AtlasView : UserControl
             if(finder.IsVisible) { FindKey(e);return; }
             if(e.Key==Key.F && e.KeyModifiers.HasFlag(KeyModifiers.Control)) { Find();e.Handled=true;return; }
             switch(e.Key) {
-                case Key.Space: Toggle(); break;
+                case Key.Space when e.Source is not Button: Toggle(); break;
                 case Key.Left: Go(FrameIndex-1); break;
                 case Key.Right: Go(FrameIndex+1); break;
                 case Key.Home: Go(0); break;
@@ -173,6 +178,8 @@ sealed partial class AtlasView : UserControl
         return b;
     }
 
+    internal Action? PlayStarted {get;set;}
+    internal Action? OpenGuide {get;set;}
     Control HeadingBar()
     {
         var header = Ink.Grid("Auto,*,Auto");
@@ -200,6 +207,7 @@ sealed partial class AtlasView : UserControl
             ToolTip.SetTip(button,help);
             zoom.Children.Add(button);
         }
+        if(returnToBook!=null)Tool("How it works","How it works",()=>{Stop();OpenGuide?.Invoke();});
         Tool("Find","Find settlement",Find);
         Tool("−","Zoom out",()=>Chart.Magnify(.75));
         Tool("Reset view","Reset view",()=>{Stop();focus=null;Chart.Magnify(0);Paint();});
@@ -249,7 +257,7 @@ sealed partial class AtlasView : UserControl
         Avalonia.Automation.AutomationProperties.SetName(button,text);
     }
 
-    void Stop()
+    internal void Stop()
     {
         clock.Stop();
         Caption(play,Path.Last>0 && FrameIndex>=EndIndex ? "Replay" : "Play");
@@ -279,6 +287,7 @@ sealed partial class AtlasView : UserControl
         if(FrameIndex>=EndIndex) Go(0);
         Caption(play,"Pause");
         clock.Start();
+        PlayStarted?.Invoke();
     }
     internal void Advance()
     {
@@ -292,12 +301,13 @@ sealed partial class AtlasView : UserControl
         FrameIndex=Math.Clamp(n,0,Math.Max(0,Path.Last));
         if(!autoplay || FrameIndex>=EndIndex) Stop();
         if(focus!=null && !Current.Locations.Any(s=>s.FactionId==focus))focus=null;
-        var biggest=MatchingChanges().FirstOrDefault();
+        var changes=MatchingChanges();
+        var biggest=changes.FirstOrDefault();
         if(biggest!=null && focus==null)chosen=biggest.Code;
         if(chosen==null || !Current.Index.ContainsKey(chosen))
             chosen=Current.Locations.Where(s=>s.Kind=="Town" && Relief.Located(s)).MinBy(s=>s.X*s.X+s.Y*s.Y)?.Code;
         if(chosen!=null && biggest!=null && focus==null) Chart.Reveal(Current.Index[chosen]);
-        Paint();
+        Paint(changes);
     }
 
     internal static string Summary(Sheet page,int index)
@@ -316,7 +326,7 @@ sealed partial class AtlasView : UserControl
             rule==0 ? $"Holders changed at {total} settlements." : $"Rule or ownership changed at {total} settlements.";
     }
 
-    void Paint()
+    void Paint(Transfer[]? changes=null)
     {
         earlier.IsEnabled=FrameIndex>0;
         later.IsEnabled=FrameIndex<Path.Sheets.Length-1;
@@ -325,7 +335,7 @@ sealed partial class AtlasView : UserControl
         if(FrameIndex>0 && Path.Events.Length==0 && Current.Locations.Length>0)
             fact=$"{Count(Current.Locations.Length,"settlement")}   ·   {Count(Current.Kingdoms.Count(k=>k.Active==true),"active kingdom")}";
         if(FrameIndex>0 && Path.Sheets[FrameIndex-1].Locations.Length==0) fact="No earlier settlement information.";
-        VisibleChanges=MatchingChanges();
+        VisibleChanges=changes ?? MatchingChanges();
         if(Display is ChangeDisplay.Kingdom or ChangeDisplay.Holder && FrameIndex>0 &&
             Current.Locations.Length>0 && Path.Sheets[FrameIndex-1].Locations.Length>0)
             fact=$"{(Display==ChangeDisplay.Kingdom?"Kingdom":"Holder")} changes at {Count(VisibleChanges.Length,"settlement")}.";
@@ -338,8 +348,11 @@ sealed partial class AtlasView : UserControl
         Chart.Load(Current,map.Draw(Current,focus),chosen,focus,Display);
         register.ScrollToHome();
         ledger.Children.Clear();
+        details.Children.Clear();
         TimelineStrip();
         if(Path.Last<0) {
+            registerRows.Children.Clear();
+            currentRows=null;
             ledger.Children.Add(Heading("My campaign",27));
             ledger.Children.Add(Text("No saves recorded. Open a campaign with settlement records to see its history.",19));
             if(demo.Last>=0) ledger.Children.Add(Link(Text("Example campaign",19,Blue,true),"Example campaign",()=>Switch(true)));
@@ -364,8 +377,22 @@ sealed partial class AtlasView : UserControl
 
     void Kingdoms()
     {
+        // Reuse the last set of ledger controls on holder-only changes and
+        // settlement selection. The previous counts also affect the visible deltas.
+        var previous=FrameIndex>0 ? Path.Sheets[FrameIndex-1].Locations : [];
+        var totals=Current.Locations.CountBy(s=>(s.FactionId,s.Kind)).ToDictionary();
+        var prior=previous.CountBy(s=>(s.FactionId,s.Kind)).ToDictionary();
+        (int,int) CountKind(int id,string kind) {
+            int count=totals.GetValueOrDefault((id,kind));
+            return (count,previous.Length==0 ? 0 : count-prior.GetValueOrDefault((id,kind)));
+        }
+        var rows=Current.Kingdoms.Where(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))
+            .Select(k=>new KingdomRow(k,focus==k.Id,CountKind(k.Id,"Town"),CountKind(k.Id,"Castle"),CountKind(k.Id,"Village"))).ToArray();
+        if(currentRows!=null && currentRows.SequenceEqual(rows))return;
+        currentRows=rows;
+        registerRows.Children.Clear();
         const string widths = "*,60,66,68";
-        bool crowded=Current.Kingdoms.Count(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))>=7;
+        bool crowded=rows.Length>=7;
         var header = Ink.Grid(widths);
         header.Margin=new Thickness(0,3,0,2);
         string[] names=["Kingdom","Towns","Castles","Villages"];
@@ -374,9 +401,9 @@ sealed partial class AtlasView : UserControl
             if (j>0) t.TextAlignment=TextAlignment.Center;
             header.Place(t,j);
         }
-        ledger.Children.Add(header);
-        ledger.Children.Add(Rule());
-        foreach(var k in Current.Kingdoms.Where(k=>k.Listed && Current.Locations.Any(s=>s.FactionId==k.Id))) {
+        registerRows.Children.Add(header);
+        registerRows.Children.Add(Rule());
+        foreach(var (k,highlighted,towns,castles,villages) in rows) {
             var row=Ink.Grid(widths);
             row.Margin=new Thickness(0,crowded ? 0 : 1);
             var name=Ink.Grid("24,*");
@@ -385,13 +412,10 @@ sealed partial class AtlasView : UserControl
                 Stroke=Brown,StrokeThickness=1.35,Fill=Chart.Pigment(k.Colour),Width=21,Height=24,
                 HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center });
             var label = k.Name.StartsWith("Kingdom of ",StringComparison.Ordinal) ? k.Name[11..] : k.Name;
-            name.Place(Text(label,17,focus==k.Id?Wine:Blue,true,23),1);
+            name.Place(Text(label,17,highlighted?Wine:Blue,true,23),1);
             row.Place(name);
             int column=0;
-            foreach (var kind in new[]{"Town","Castle","Village"}) {
-                int Total(Sheet page) => page.Locations.Count(s=>s.FactionId==k.Id && s.Kind==kind);
-                int count=Total(Current);
-                int diff=FrameIndex==0 || Path.Sheets[FrameIndex-1].Locations.Length==0 ? 0 : count-Total(Path.Sheets[FrameIndex-1]);
+            foreach (var (count,diff) in new[]{towns,castles,villages}) {
                 var value=Text(Digits(count),17,Brown,true,23);
                 if(diff!=0) value.Inlines!.Add(new Avalonia.Controls.Documents.Run(" ("+Signed(diff)+")") {
                     FontSize=14, Foreground=diff>0 ? Brush.Parse("#2B5626") : Wine
@@ -402,15 +426,15 @@ sealed partial class AtlasView : UserControl
             }
             var b=Link(row,k.Name,()=>Highlight(k.Id));
             b.HorizontalAlignment=b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-            if(focus==k.Id)b.Background=Brush.Parse("#26973C12");
+            if(highlighted)b.Background=Brush.Parse("#26973C12");
             ToolTip.SetTip(b,"Highlight "+k.Name);
-            ledger.Children.Add(b);
-            ledger.Children.Add(Rule());
+            registerRows.Children.Add(b);
+            registerRows.Children.Add(Rule());
         }
         if(focus==null) {
             var divider=crowded ? (Control)DoubleRule() : Flourish();
             divider.Margin=new Thickness(0,3,0,0);
-            ledger.Children.Add(divider);
+            registerRows.Children.Add(divider);
         }
     }
 
@@ -450,10 +474,10 @@ sealed partial class AtlasView : UserControl
             line.Margin=new Thickness(0,2);
             line.Place(Text($"{Short(holdings.FirstOrDefault()?.Kingdom)}   ·   {Count(holdings.Length,"settlement")}",17,Wine,true));
             line.Place(Link(Text("Clear",17,Blue,true),"Clear kingdom",()=>Highlight(id)),1);
-            ledger.Children.Add(line);
+            details.Children.Add(line);
         }
         if(chosen==null || !Current.Index.TryGetValue(chosen,out var s)) {
-            ledger.Children.Add(Text(Current.Locations.Length==0 ? "No settlement information for this save." :
+            details.Children.Add(Text(Current.Locations.Length==0 ? "No settlement information for this save." :
                 "Choose a settlement on the map or use Find.",18));
             return;
         }
@@ -473,13 +497,13 @@ sealed partial class AtlasView : UserControl
             nav.Children.Add(Link(Text(" › ",21,Blue,true),"Next settlement",()=>Step(1)));
             row.Place(nav,1);
         }
-        ledger.Children.Add(row);
+        details.Children.Add(row);
         string subtitle=s.Kind+(s.BoundName==null?"":$"   ·   Bound to {s.BoundName}");
         var actions=Ink.Grid("*,Auto");
         actions.Place(Text(subtitle,17,Wine,true,22));
         if(returnToBook!=null)
             actions.Place(Link(Text("Settlement details ›",17,Blue,true),"Settlement details",()=>Leave(s)),1);
-        ledger.Children.Add(actions);
+        details.Children.Add(actions);
         void Field(string name,string? now,string? old=null) {
             var g=Ink.Grid("105,*");
             g.Place(Caps(name,size:16));
@@ -487,15 +511,15 @@ sealed partial class AtlasView : UserControl
             if(name=="Holder" && returnToBook!=null && s.Ownership=="Noble")
                 g.Place(Link(Text(value+"  ›",17,Blue,true,21),"Holder profile",()=>Leave(s,true)),1);
             else g.Place(Text(value,17,now==null?Blue:Brown,true,21),1);
-            ledger.Children.Add(g);
-            ledger.Children.Add(Rule());
+            details.Children.Add(g);
+            details.Children.Add(Rule());
         }
         bool control=prior!=null && s.KingdomChanged(prior);
         bool transfer=prior!=null && s.OwnerChanged(prior);
         Field("Kingdom",control?Short(s.Kingdom):s.Kingdom,control ? Short(prior!.Kingdom) : null);
         Field("Holder",Holder(s),transfer?Holder(prior!):null);
         if(Path.Synthetic && s.Prosperity==null && s.Garrison==null && s.Status==null) {
-            ledger.Children.Add(Text("This example shows changes of rule and ownership only.",17,Blue));
+            details.Children.Add(Text("This example shows changes of rule and ownership only.",17,Blue));
             return;
         }
         static string? Amount(long? n)=>n.HasValue?Digits(n.Value):null;

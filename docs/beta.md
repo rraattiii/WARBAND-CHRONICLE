@@ -16,8 +16,8 @@ The default data folder is `%LOCALAPPDATA%\Warband Chronicle`. A named profile u
 
 1. When enabled, one worker watches the selected local folder. It accepts only numbered `sgNN.sav` slots. The game backup is manual. [FileSystemWatcher](https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemwatcher) events can overlap or be lost. A one-place signal and a set of pending names debounce for 450 ms. Startup, resume and watcher errors trigger reconciliation. A metadata check runs after 90 seconds of inactivity, or 10 seconds when disconnected.
 2. The worker waits for stable length and modification time, retrying transient failures up to five attempts. Desktop imports share the same read-only capture path. A private temporary copy is limited to 128 MiB, parsed through the end of the file and checked against the freshly reopened source by SHA-256 and metadata. A completed save can still be overwritten before the application sees it.
-3. An explicit slot link, the same folder, a matching signature, a single active tip and a strictly later clock are required to append. The signature hashes the header seed and two face words. It was stable within the tested timelines. It cannot prove identity or ancestry. A second campaign with the same signature prevents an automatic match. A same-character reload that advances beyond the last saved time may be indistinguishable from a continuation. Unlink before reloading.
-4. Repeated content is ignored. Unresolved new captures wait in the private review folder as save files for a manual decision. The SQLite writer rechecks the parent and identity in its transaction. A subsequent backup error cannot roll the journal back. Re-import the same file to retry a missed backup.
+3. New and legacy settings default to confirmation. Old association files remain on disk. Confirm a new association in recording setup. Optional continuation requires the selected folder and slot, a matching name and signature (header seed and face data), an observed exact match to the single current tip, new content and a strictly later clock. Startup, resume or reconnection starts without observed continuity. The writer checks the tip, identity and date again inside its transaction. These checks cannot distinguish a hidden reload beyond the last recorded date.
+4. Unresolved saves wait privately. A queue limit pauses recording after 100 copies or 512 MiB. A failed history write preserves a stable capture for review. A failed backup leaves the committed entry intact, records a local warning and permits retry. A historical verification says nothing about later damage. Export verifies the source again and checks the destination bytes.
 5. The [Avalonia notification area](https://docs.avaloniaui.net/controls/navigation/trayicon) can keep a recording session open when the window closes. Full exit cancels the worker and releases the watcher. Windows startup is a separate opt-in per-user shortcut.
 
 Recovery copies are ordinary saves beside versioned JSON containing slot, character, game time, campaign, snapshot, parent, root, UTC time, length and hash. Writes use unique staging files, verify the bytes and move without replacing a destination. Recovery works without the journal. A matching local receipt is required for management. Keep all is the default. An optional limit of 10, 25 or 50 per campaign runs after a new backup and skips protected copies and roots without a newer verified representative in that set. Sibling forks can share a root. Protect individual forks explicitly. Checksums detect accidental damage and cannot authenticate files supplied by someone else.
@@ -30,15 +30,20 @@ The book embeds local illustrations and uses system print fonts. Print the HTML 
 
 ## Verification procedure
 
-Build the CLI in Debug for `python smoke.py`. Also build both production projects with `dotnet build -c Release` and `dotnet build Desktop -c Release`. Run these from the root with a .NET 10 SDK.
+Run `./tools/Test-Synthetic.ps1` from the repository root on Windows with PowerShell 7, Python 3.12 and the .NET 10 SDK. This builds the CLI, desktop app and Atlas harness, runs the Debug CLI smoke test and checks all eight synthetic suites. The three save-based suites below are local only. Keep personal data out of CI.
 
 ```powershell
 dotnet run --file tests/Beta.cs -c Release
 dotnet run --file tests/Exports.cs -c Release
+dotnet run --file tests/Onboarding.cs -c Release
+dotnet run --file tests/RecordingView.cs -c Release
+dotnet run --file tests/AtlasRendering.cs -c Release
 dotnet run --file tests/JournalText.cs -c Release
 dotnet run --file tests/NobilitySearch.cs -c Release
 dotnet run --file tests/WarbandFolders.cs -c Release
 # Set these variables to local, authorized inputs outside the checkout.
+dotnet run --file tests/Recovery.cs -c Release -- $native $oldest $middle
+dotnet run --file tests/RecordingPolicy.cs -c Release -- $native $oldest $middle $latest
 dotnet run --file tests/Capture.cs -c Release -- $native $oldest $middle $latest $unrelated
 ```
 

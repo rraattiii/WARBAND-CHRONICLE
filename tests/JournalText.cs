@@ -47,7 +47,7 @@ Equal(Count(3, "prisoner"), "3 prisoners");
 Equal(PayEstimate(1430.0 / 365), "Estimated pay at current wages   ·   3.9 weeks");
 Equal(PayEstimate(1), "Estimated pay at current wages   ·   1 week");
 Equal(PayEstimate(null), "The company draws no weekly wages.");
-Equal(new Entry(first, null).Summary(), "This is the earliest record of our company. We have one quest in hand.");
+Equal(new Entry(first, null).Summary(), "Our company numbers 23. Our task is “Deliver a message”.");
 
 var growth = later with {
     Stacks = [recruits with { Count = 18 }, guards],
@@ -83,7 +83,9 @@ Equal(Read(later with { Politics = [peace] }).Summary(), "North and South are no
 var truce = new RealmChange("truceBegan", "North and South now have a truce.", 1, 2);
 var armistice = Read(later with { Politics = [peace, truce] });
 Equal(armistice.Heading, "End of a war");
-Equal(armistice.Summary(), "North and South are no longer at war.");
+Equal(armistice.Summary(), "North and South now have a truce.");
+Equal(Read(later with { Politics = [peace, truce with { Other = 3, Text = "North and East now have a truce." }] }).Summary(),
+    "North and South are no longer at war.");
 Equal(Politics(truce), "North and South now have a truce.");
 Equal(Politics(new("playerFactionChanged", "Player allegiance changed from North to South.", 1, 2)),
     "Our allegiance changed from North to South.");
@@ -102,9 +104,10 @@ Equal(PlayerMessages.Import(new ArgumentException("No matching SHA-256 in this c
     "This file doesn’t match a save in this campaign. Choose the original file.");
 Equal(PlayerMessages.Import(new ArgumentException("Save predates its parent. Use an earlier --after ID or --root.")),
     "This save is older. Choose an earlier save to continue from, or start a new timeline.");
-Equal(PlayerMessages.Import(new EndOfStreamException()), "This save is incomplete. Choose another file.");
+Equal(PlayerMessages.Import(new EndOfStreamException()), "This save is incomplete. Choose another save or a backup.");
+Equal(PlayerMessages.Import(new InvalidDataException("Truncated record")), "This save is incomplete. Choose another save or a backup.");
 Equal(PlayerMessages.History(new InvalidDataException("Unsupported history database version. No changes made.")),
-    "This version of Chronicle can’t open that history. The records are unchanged.");
+    "This version of Chronicle can’t open that history. The records are unchanged. Try the version that created it or a newer one.");
 
 // A fief belongs to a person, even if its controlling kingdom does not change.
 var elm = new Settlement("p_village_9", "Elm", "Village", 2, "North", -1, null, null, 39, -5,
@@ -119,23 +122,41 @@ var unknown = elm with { Lord = null, Relation = null, Prosperity = null, Garris
 var transfers = Transfer.Between([elm, oak], [taken, owned]);
 var old = first with { Transfers = [] };
 Entry With(Transfer[] items) => new(later with { Transfers = items }, old);
-Equal(With(transfers).Summary(), "We now hold Elm.");
-Equal(With(transfers).Heading, "We now hold Elm");
+Equal(With(transfers).Summary(), "We now hold Elm. Oak now belongs to South.");
+Equal(With(transfers).Heading, "Our fiefs");
 Equal(With(Transfer.Between([oak], [taken])).Heading, "Oak changed kingdoms");
 Equal(With(Transfer.Between([oak], [oak with { Lord = -1, OwnerCode = null, OwnerName = null }])).Heading,
-    "Oak is unassigned");
+    "The holding at Oak");
 Equal(With(Transfer.Between([oak], [oak with { Lord = 7, OwnerCode = "trp_birch", OwnerName = "Lady Birch" }])).Heading,
     "A new holder for Oak");
 Equal(Transfer.Between([oak], [oak with { Kingdom = "New name" }]).Length.ToString(), "0");
 var towns = new[] { oak, oak with { Code = "p_town_2", Name = "Ash" }, oak with { Code = "p_town_3", Name = "Lime" } };
-Equal(With(Transfer.Between(towns, towns.Select(t => t with { FactionId = 3, Kingdom = "South" }))).Heading,
-    "New rule in Oak and 2 other towns");
+var several = With(Transfer.Between(towns, towns.Select(t => t with { FactionId = 3, Kingdom = "South" })));
+Equal(several.Heading, "Oak changed kingdoms");
+Equal(several.Summary(), "Oak now belongs to South. Two other settlements changed allegiance.");
 Equal(With(Transfer.Between([owned], [elm])).Summary(), "We no longer hold Elm.");
-Equal(With(Transfer.Between([oak], [taken])).Summary(), "Oak is now under the rule of South.");
+Equal(With(Transfer.Between([oak], [taken])).Summary(), "Oak now belongs to South.");
 Equal(With(Transfer.Between([oak with { Lord = -1, OwnerName = null, OwnerCode = null }], [oak])).Summary(),
     "Count Rowan now holds Oak.");
 Equal(With(Transfer.Between([elm, oak], [owned, oak with { Lord = 0, OwnerCode = "trp_player", OwnerName = "Aldric" }])).Summary(),
-    "We hold 2 new fiefs.");
+    "We hold two new fiefs.");
+var newEstate = owned with { FactionId = 3, Kingdom = "The Reed Coast" };
+var ours = With(Transfer.Between([elm, oak], [taken, newEstate]));
+Equal(ours.Heading, "We now hold Elm");
+Equal(ours.Summary(), "The village came under the rule of the Reed Coast. Oak also changed allegiance.");
+Equal(With(Transfer.Between(towns, [taken, towns[1] with { FactionId = 7, Kingdom = "West" },
+    towns[2] with { FactionId = 3, Kingdom = "South" }])).Summary(),
+    "Oak now belongs to South and Ash to West. Lime also changed allegiance.");
+var newLord = taken with { Lord = 7, OwnerCode = "trp_birch", OwnerName = "Lady Birch" };
+Equal(With(Transfer.Between([oak], [newLord])).Summary(), "Oak now belongs to South. Lady Birch now holds Oak.");
+Equal(With(Transfer.Between([oak, elm], [newLord, elm with { FactionId = 3, Kingdom = "South" }])).Summary(),
+    "Oak now belongs to South. Elm also changed allegiance. Lady Birch now holds Oak.");
+Equal(With(Transfer.Between([oak, elm], [taken, elm with { Lord = 7, OwnerCode = "trp_birch", OwnerName = "Lady Birch" }])).Summary(),
+    "Oak now belongs to South. Lady Birch now holds Elm.");
+Equal(With(Transfer.Between([oak], [taken with { Kingdom = "Kingdom of Ash" }])).Summary(),
+    "Oak now belongs to the Kingdom of Ash.");
+Equal(With(Transfer.Between([oak], [oak with { Lord = -2, OwnerCode = null, OwnerName = null }])).Summary(),
+    "Oak has no confirmed holder.");
 Equal(Transfer.Between([unknown], [owned]).Length.ToString(), "0");
 Equal(Transfer.Between([owned], [unknown]).Length.ToString(), "0");
 Equal(Transfer.Between([owned], [raided]).Length.ToString(), "0");

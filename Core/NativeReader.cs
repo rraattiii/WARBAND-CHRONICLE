@@ -16,6 +16,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
 
     public NativeState Read(string player, int level, float rawDate, ulong ticks)
     {
+        if (level < 0) throw new InvalidDataException("Negative player level in the save header.");
         var troops = LoadTroops();
         string[] quests = Definitions("quests", "qst_").Select(row => row[0]).ToArray();
         reader.Skip(6 * 4 + 8 + 4 * 4); // Reserved fields and rest settings.
@@ -90,6 +91,10 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         }
         if (rows.Count != count)
             throw new InvalidDataException($"Incomplete Native {table} definitions");
+        // Some Native tutorial items deliberately share a code. Troops and
+        // quests are keyed by their codes across snapshots and must be unique.
+        if (table is "troops" or "quests" && rows.Select(r => r[0]).Distinct(StringComparer.Ordinal).Count() != count)
+            throw new InvalidDataException($"Duplicate Native {table} identifier.");
         return rows.ToArray();
     }
 
@@ -179,12 +184,16 @@ sealed partial class NativeReader(SaveReader reader, string directory)
         string name = "";
         float morale = 0;
         TroopStack[]? stacks = null;
+        var placeCodes = new HashSet<string>(StringComparer.Ordinal);
+        var placeIds = new HashSet<int>();
         for (int i = 0; i < parties; i++) {
             if (!reader.ValidRecord())
                 continue;
             reader.Skip(4); // Raw index
             int runtime = reader.ReadInt32();
             string id = reader.Text();
+            if (i != 0 && id == "p_main_party")
+                throw new InvalidDataException("Duplicate main party.");
             string partyName = reader.Text();
             int? type = CenterType(id);
             if (type is 2 or 3) centers[runtime] = partyName;
@@ -219,8 +228,11 @@ sealed partial class NativeReader(SaveReader reader, string directory)
             ReadNotes();
             if (type != null) {
                 var values = ReadSlots(138);
-                if (Slot(values, 0) == type)
+                if (Slot(values, 0) == type) {
+                    if (!placeCodes.Add(id) || !placeIds.Add(runtime))
+                        throw new InvalidDataException("Duplicate settlement identifier.");
                     places.Add(new(runtime, id, partyName, faction, x, y, values, roster));
+                }
             } else SkipSlots();
         }
         return (name, stacks ?? throw new InvalidDataException("Missing main party"), morale);
@@ -407,6 +419,7 @@ sealed partial class NativeReader(SaveReader reader, string directory)
                 reader.Skip(4 * 4); // Site and unspent points.
             }
             int level = reader.ReadInt32();
+            if (i == 0 && level < 0) throw new InvalidDataException("Negative player troop level.");
             foreach (var stack in members[i])
                 stack.WeeklyWagePerTroop = WeeklyWage(troops[i].Group, level, flags, leadership);
             if ((flags & Hero) != 0) {
