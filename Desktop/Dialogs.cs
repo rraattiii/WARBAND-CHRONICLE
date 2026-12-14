@@ -184,6 +184,7 @@ static class Dialogs
         body.Children.Add(Text("I make free tools for people who still enjoy older games. If you enjoy Warband Chronicle and would like to support my future projects, you can find me on Patreon. Everything I make will remain free.",18));
         body.Children.Add(CreatorSupport.Link());
         body.Children.Add(Rule());
+        body.Children.Add(Text("Copyright © 2026 Warband Chronicle contributors. You may share and modify the program under the GNU GPL version 3 only. It comes without warranty. See LICENSE.txt for the terms and SOURCE.md for the source code.",18));
         foreach (var file in new[] { "SOURCES.md", "OFL.txt" }) {
             var path = Path.Combine(AppContext.BaseDirectory, "Assets", file);
             string credit = File.Exists(path) ? await File.ReadAllTextAsync(path) : $"{file} is missing.";

@@ -56,3 +56,10 @@ Include your Windows version, display scale and the beta version above.
 Please leave out saves, databases, paths and identifying screenshots.
 
 See Player Guide.md for details and THIRD-PARTY-NOTICES.txt for credits.
+
+Source and copying
+------------------
+Warband Chronicle is free software under the GNU General Public License,
+version 3 only. You may modify and share it under those terms. It comes
+without warranty. See LICENSE.txt, NOTICE.txt and SOURCE.md in this folder.
+https://github.com/rraattiii/WARBAND-CHRONICLE/releases/tag/v0.9.0-beta.4

@@ -55,6 +55,9 @@ $angle = Get-RestoredPackagePath 'Avalonia.Angle.Windows.Natives'
 # Explicit allowlist keeps symbols, stale build products and local files out of the ZIP.
 $files = [ordered]@{
     'README.txt' = Join-Path $tools 'Windows-README.txt'
+    'LICENSE.txt' = Join-Path $root 'LICENSE'
+    'NOTICE.txt' = Join-Path $root 'NOTICE'
+    'SOURCE.md' = Join-Path $root 'docs\source.md'
     'CHANGELOG.txt' = Join-Path $tools 'Windows-CHANGELOG.txt'
     'THIRD-PARTY-NOTICES.txt' = Join-Path $tools 'Windows-Notices.txt'
     'Player Guide.md' = Join-Path $tools '..\docs\player-guide.md'

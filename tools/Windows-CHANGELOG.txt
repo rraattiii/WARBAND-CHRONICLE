@@ -8,6 +8,9 @@ Changes since beta.3
   * The guide now points to the public download and checksum page.
   * Windows file properties identify Warband Chronicle, its developer
     name and the build version. The executable remains unsigned.
+  * The original source code is available under GNU GPL version 3 only.
+    See SOURCE.md to obtain the source and rebuild this release.
+  * Updated the Windows graphics library to SkiaSharp 4.159.0.
 
 Changes since beta.2
   * Recording and review now leads with the next step. Open View details

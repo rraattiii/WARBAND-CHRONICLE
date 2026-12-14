@@ -31,7 +31,12 @@ See Licenses/ANGLE.txt for the conditions and disclaimer.
 
 SkiaSharp and HarfBuzzSharp (including Windows native assets)
 See Licenses/SkiaSharp.txt, Licenses/HarfBuzzSharp.txt and the accompanying
-third-party notices for both libraries.
+third-party notices for both libraries. Upstream notices cover several
+platforms and optional codecs. The Windows build of SkiaSharp 4.159.0
+disables the Adobe DNG SDK and piex. See SOURCE.md for the build inputs.
+
+This software is based in part on the work of the FreeType Team.
+This software is based in part on the work of the Independent JPEG Group.
 
 Alegreya and the derived Chronicle Semibold use the SIL Open Font License
 in Assets/OFL.txt. See Assets/SOURCES.md for the original project crest,

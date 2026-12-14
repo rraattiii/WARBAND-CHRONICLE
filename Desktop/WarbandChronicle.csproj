@@ -7,7 +7,7 @@
     <Company>Strelok</Company>
     <Authors>Strelok</Authors>
     <Description>Offline campaign journal for Mount &amp; Blade: Warband Native.</Description>
-    <Copyright>Third-party copyright notices are included in the distribution.</Copyright>
+    <Copyright>Copyright © 2026 Warband Chronicle contributors</Copyright>
     <RepositoryUrl>https://github.com/rraattiii/WARBAND-CHRONICLE</RepositoryUrl>
     <FileVersion>$(Version.Replace('-beta.', '.'))</FileVersion>
     <TargetFramework>net10.0</TargetFramework>

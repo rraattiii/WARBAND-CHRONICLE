@@ -1,0 +1,28 @@
+Warband Chronicle
+Copyright (C) 2026 Warband Chronicle contributors
+SPDX-License-Identifier: GPL-3.0-only
+
+Warband Chronicle is free software. You may redistribute it and/or
+modify it under the terms of version 3 of the GNU General Public License
+as published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY, including the implied warranties of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If missing, see https://www.gnu.org/licenses/gpl-3.0.html.
+
+This notice covers the original Chronicle program source, including the
+CLI, Core, desktop code and UI markup, prototypes, tests, build scripts
+and workflow. The full license is in LICENSE in the source tree and
+LICENSE.txt in the Windows distribution. See docs/source.md in the tree
+or SOURCE.md in the ZIP for the corresponding source.
+
+Third-party code, fonts and art retain their own terms. See
+tools/Windows-Notices.txt and Desktop/Assets/SOURCES.md in the source
+tree, or THIRD-PARTY-NOTICES.txt, Licenses and Assets in the ZIP.
+The code license does not grant rights to game assets, trademarks or
+separate promotional materials. No game files accompany this program.
+Warband Chronicle is an unofficial companion to Mount & Blade: Warband.

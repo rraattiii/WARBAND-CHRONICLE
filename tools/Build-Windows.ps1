@@ -18,7 +18,7 @@ $null = New-Item -ItemType Directory -Path $job
 try {
     $source = Join-Path $job 'src'
     $archive = Join-Path $job 'source.zip'
-    git -C $root -c core.autocrlf=false archive --format=zip "--output=$archive" $revision -- Core Desktop Directory.Build.props tools docs/player-guide.md
+    git -C $root -c core.autocrlf=false archive --format=zip "--output=$archive" $revision -- Core Desktop Directory.Build.props tools docs/player-guide.md LICENSE NOTICE docs/source.md
     if ($LASTEXITCODE) { throw 'Source export failed.' }
     [IO.Compression.ZipFile]::ExtractToDirectory($archive,$source)
     Push-Location (Join-Path $source 'tools/release')

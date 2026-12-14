@@ -58,6 +58,12 @@ These screenshots show the desktop app with a fictional campaign. Select any ima
 | :---: | :---: |
 | [![Company morale in the fictional example](docs/screenshots/morale.png)](docs/screenshots/morale.png) | [![Comparing vassals in the fictional kingdom](docs/screenshots/council.png)](docs/screenshots/council.png) |
 
+## Source and license
+
+You can study, change and share the original Warband Chronicle code under the [GNU GPL version 3 only](LICENSE) (`GPL-3.0-only`). It comes without warranty. See the [copyright notice](NOTICE), [source and build instructions](docs/source.md), [third-party notices](tools/Windows-Notices.txt) and [art and font credits](Desktop/Assets/SOURCES.md).
+
+The [beta.4 release](https://github.com/rraattiii/WARBAND-CHRONICLE/releases/tag/v0.9.0-beta.4) pairs the Windows ZIP with its checksum and source. A GitHub build attestation lets you check where the ZIP was built. The Windows executable is unsigned.
+
 ## Support development
 
 I make free tools for people who still enjoy older games. If you enjoy Warband Chronicle and would like to support my future projects, you can find me on [Patreon](https://www.patreon.com/Strelok933). Everything I make will remain free.

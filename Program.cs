@@ -14,6 +14,10 @@ const string usage = """
     Chronicle [--db PROFILE] nobility LABEL [--tip ID] [--troop ID]
     Chronicle [--db PROFILE] history LABEL [--tip ID]
     Chronicle [--db PROFILE] compare FROM_ID TO_ID
+
+    Copyright (C) 2026 Warband Chronicle contributors
+    You may modify and redistribute this program under GNU GPL version 3 only.
+    This program comes without warranty. See LICENSE for the full terms.
     """;
 
 try {
