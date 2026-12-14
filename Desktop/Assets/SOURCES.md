@@ -1,6 +1,6 @@
 # Warband Chronicle materials
 
-These assets retain their individual licensing terms.
+The original crest (SVG and Windows icon) and original portions of the fictional guide illustrations are part of Warband Chronicle under the GNU GPL version 3 only (GPL-3.0-only). Copyright © 2026 Warband Chronicle contributors. See LICENSE in the repository or LICENSE.txt in the Windows package. The fonts, parchment and manuscript decoration retain the separate terms below.
 
 ## Alegreya-Variable.ttf
 Alegreya by The Alegreya Project Authors. Original file Alegreya[wght].ttf, renamed for portability. Source https://github.com/google/fonts/tree/main/ofl/alegreya

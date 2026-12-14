@@ -16,8 +16,12 @@ with this program. If missing, see https://www.gnu.org/licenses/gpl-3.0.html.
 
 This notice covers the original Chronicle program source, including the
 CLI, Core, desktop code and UI markup, prototypes, tests, build scripts
-and workflow. The full license is in LICENSE in the source tree and
-LICENSE.txt in the Windows distribution. See docs/source.md in the tree
+and workflow. It also covers the original project documentation, crest
+and fictional in-app guide illustrations, subject to the separate terms
+of any third-party materials they contain.
+
+The full license is in LICENSE in the source tree and LICENSE.txt in
+the Windows distribution. See docs/source.md in the tree
 or SOURCE.md in the ZIP for the corresponding source.
 
 Third-party code, fonts and art retain their own terms. See

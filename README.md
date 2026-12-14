@@ -60,7 +60,7 @@ These screenshots show the desktop app with a fictional campaign. Select any ima
 
 ## Source and license
 
-You can study, change and share the original Warband Chronicle code under the [GNU GPL version 3 only](LICENSE) (`GPL-3.0-only`). It comes without warranty. See the [copyright notice](NOTICE), [source and build instructions](docs/source.md), [third-party notices](tools/Windows-Notices.txt) and [art and font credits](Desktop/Assets/SOURCES.md).
+You can study, change and share the original Warband Chronicle code, documentation, crest and in-app guide illustrations under the [GNU GPL version 3 only](LICENSE) (`GPL-3.0-only`). They come without warranty. See the [copyright notice](NOTICE), [source and build instructions](docs/source.md), [third-party notices](tools/Windows-Notices.txt) and [art and font credits](Desktop/Assets/SOURCES.md).
 
 The [beta.4 release](https://github.com/rraattiii/WARBAND-CHRONICLE/releases/tag/v0.9.0-beta.4) pairs the Windows ZIP with its checksum and source. A GitHub build attestation lets you check where the ZIP was built. The Windows executable is unsigned.
 
