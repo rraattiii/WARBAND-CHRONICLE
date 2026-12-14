@@ -21,6 +21,8 @@
     <InternalsVisibleTo Include="Chronicle" />
     <ProjectReference Include="../Core/Chronicle.Core.csproj" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
+    <!-- Pin the Windows rendering library to a build without the optional Adobe DNG SDK. -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />

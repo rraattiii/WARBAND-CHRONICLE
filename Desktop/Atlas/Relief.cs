@@ -330,7 +330,7 @@ sealed class Relief : IDisposable
         using var canvas=new SKCanvas(bitmap);
         if(signs.Count>0) {
             ornaments ??= DrawRelief();
-            canvas.DrawBitmap(ornaments,0,0);
+            canvas.DrawBitmap(ornaments,0,0,SKSamplingOptions.Default);
         }
         canvas.Flush();
     }
