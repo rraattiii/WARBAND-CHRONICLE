@@ -55,7 +55,7 @@ static class CampaignBook
         table:has(+ footer){break-after:avoid}table:has(+ footer) tr:nth-last-child(-n+4){break-after:avoid}
         footer{margin-top:.55em}footer .rule{margin:.42em auto}footer h3{margin-top:.4em}}
         header.long h1{font-size:1.85em}header.long i{font-size:1em}
-        header.long{height:auto;min-height:35em}
+        header.long{height:auto;min-height:35em;padding-inline:16%}
         </style></head><body><main>
         """;
     static string Illumination()
