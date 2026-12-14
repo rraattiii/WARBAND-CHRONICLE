@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using static WarbandChronicle.JournalText;
 
 namespace WarbandChronicle;
@@ -9,7 +10,8 @@ enum Format { Book, Landscape, Portrait, Comparison }
 sealed record Sharing(bool Name=false, string Alias="", string Title="", string Subtitle="",
     bool Level=true, bool Money=false, bool Army=true, bool Kingdoms=true, bool Map=true,
     bool Holdings=false, bool Reputation=true, bool Milestones=true, bool Notes=false,
-    bool Campaign=false, bool Statistics=true, Edition Edition=Edition.Chronicle);
+    bool Campaign=false, bool Statistics=true, Edition Edition=Edition.Chronicle,
+    bool Journal=true, bool Detail=true);
 
 record Passage(string Key, string Text, int Weight, string? Short=null);
 record Leaf(int Index, string Date, string Text);
@@ -76,8 +78,14 @@ sealed class Account
     // Names can occur in free text, kingdom names and custom place names as well as the heading.
     public string Safe(string text)
     {
-        foreach(var original in privateNames)
-            text=text.Replace(original,Name.Length>0 ? Name : "the chronicler",StringComparison.OrdinalIgnoreCase);
+        string substitute=Name.Length>0 ? Name : "the chronicler";
+        foreach(var original in privateNames) {
+            // Short names such as Al would otherwise damage "Calradia" and "allegiance".
+            text=original.Length<=3
+                ? Regex.Replace(text,@"(?<![\p{L}\p{M}\p{N}])"+Regex.Escape(original)+@"(?![\p{L}\p{M}\p{N}])",
+                    _=>substitute,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)
+                : text.Replace(original,substitute,StringComparison.OrdinalIgnoreCase);
+        }
         return text;
     }
     public bool Unified => Last.Rules && Last.Total==180 && Last.Territory==180 && Realm!=null;
@@ -163,7 +171,7 @@ sealed class Account
                 Add("morale",$"Morale · {n} → {m}",Math.Abs(n-m)>=10?28:4);
         }
         if(Show.Money && before.Gold!=now.Gold)Add("gold",$"The treasury {(now.Gold>before.Gold?"rose":"fell")} by {Coins(Math.Abs(now.Gold-before.Gold))}.",34,
-            "Treasury "+Signed(now.Gold-before.Gold)+" denars");
+            "Treasury "+Signed(now.Gold-before.Gold)+(Math.Abs(now.Gold-before.Gold)==1?" denar":" denars"));
         if(Show.Milestones)foreach(var q in entry.Quests) {
             if(!complete && q.Before.State==q.After.State)continue;
             string title=QuestTitle(q.Title);
@@ -186,28 +194,41 @@ sealed class Account
                     all?"All 180 under one crown":Count(t,"settlement")+" under our rule");
             }
             int ordinal=0;
-            foreach(var c in save.Politics??[]) {
+            if(Show.Detail)foreach(var c in save.Politics??[]) {
                 var key=$"{c.Kind}/{c.Faction}/{c.Other}";
                 if(c.Kind=="allegianceChanged")key+="/"+ordinal++;
                 string news=c.Kind=="playerFactionChanged" && old.Allegiance!=null && land.Allegiance==null
                     ? $"We no longer belonged to {old.Allegiance}." : Politics(c);
+                // Small ribbons can shorten long faction names. Keep the event visible first.
+                string? brief=c.Kind switch {
+                    "playerFactionChanged"=>land.Allegiance is string name ? "Allegiance · "+name : "No kingdom allegiance recorded",
+                    "warBegan" or "peaceEstablished"=>DiplomaticCaption(c),
+                    _=>null
+                };
                 Add(key,news,c.Kind switch {
                     "playerKingdomAppeared" or "playerFactionChanged"=>80,
                     "warBegan" or "peaceEstablished"=>52,
                     "marshalChanged" or "leaderChanged"=>40,
-                    "allegianceChanged"=>12,_=>28 }, c.Kind=="playerFactionChanged" ?
-                    (land.Allegiance is string name ? "Allegiance · "+name:"No kingdom allegiance recorded") : null);
+                    "allegianceChanged"=>12,_=>28 },brief);
             }
         }
         if(Show.Holdings && land.Personal is int f && old.Personal is int former && f!=former)
             Add("fiefs",$"Our personal holdings changed from {former} to {Count(f,"fief")}.",70);
-        if(complete)foreach(var t in save.Transfers??[]) {
+        if(complete && Show.Detail)foreach(var t in save.Transfers??[]) {
             var parts=new List<string>();
             if(Show.Kingdoms && t.Kingdom!=null)parts.Add("Control · "+t.Kingdom);
             if(Show.Holdings && t.Holder!=null)parts.Add("Holder · "+t.Holder);
             if(parts.Count>0) Add("place/"+t.Code,t.Name+" — "+string.Join("   /   ",parts),1);
         }
         return result;
+    }
+
+    static string? DiplomaticCaption(RealmChange change)
+    {
+        foreach(var suffix in new[]{" went from truce to war."," went from peace to war."," are no longer at war."})
+            if(change.Text.EndsWith(suffix,StringComparison.Ordinal))
+                return (change.Kind=="warBegan"?"War":"Peace")+" · "+change.Text[..^suffix.Length];
+        return null;
     }
 
     public List<Leaf> Timeline(int count)

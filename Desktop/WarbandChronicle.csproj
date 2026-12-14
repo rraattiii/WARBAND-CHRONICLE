@@ -9,6 +9,8 @@
     <AvaloniaVersion>12.2.1</AvaloniaVersion>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The file-based export regression harness shares the CLI's existing Core access. -->
+    <InternalsVisibleTo Include="Chronicle" />
     <ProjectReference Include="../Core/Chronicle.Core.csproj" />
     <PackageReference Include="Avalonia.Win32" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Skia" Version="$(AvaloniaVersion)" />

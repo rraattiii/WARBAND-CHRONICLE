@@ -24,7 +24,9 @@ Recovery copies are ordinary saves beside versioned JSON containing slot, charac
 
 ## Campaign records and exports
 
-Records walk the selected parent chain through the chosen endpoint. A first observation only dates the evidence. A note belongs to one snapshot. The book uses an inclusive range on that timeline, escapes save text and embeds any schematic map in the HTML. Plain text, printable HTML and a 1920 × 1080 PNG are local exports. Use the system print dialog for PDF. Inspect exported text and names before sharing.
+The export window uses an inclusive range on the selected parent chain. The first record establishes a baseline. The Chronicle selects significant changes and The Complete Record retains the selected journal, first observations and detailed events. Both respect the category filters. Changed quest objectives appear in the detailed journal when financial, army, kingdom and holdings details are enabled together. Free text can contain identifying details. Check the saved output before sharing.
+
+The book embeds local illustrations and uses system print fonts. Print the HTML through the browser for PDF. Plain text omits the illustrations. Landscape, portrait and paired-map PNGs share the Atlas projection. Missing terrain uses recorded coordinates with a schematic label. Unknown geography omits the illustration. A comparison requires two political maps. The crest identifies the application.
 
 ## Verification procedure
 
@@ -32,6 +34,7 @@ Build the CLI in Debug for `python smoke.py`. Also build both production project
 
 ```powershell
 dotnet run --file tests/Beta.cs -c Release
+dotnet run --file tests/Exports.cs -c Release
 dotnet run --file tests/JournalText.cs -c Release
 dotnet run --file tests/NobilitySearch.cs -c Release
 dotnet run --file tests/WarbandFolders.cs -c Release

@@ -67,9 +67,15 @@ If you lose the journal, the standalone recovery files still contain the origina
 
 ## Export and privacy
 
-Under **Menu → Export**, pick a starting record. The selected save is the endpoint. Choose printable HTML or plain text. You can include details, statistics, notes and a schematic closing map. Notes require journal entries and are off by default. Open an HTML book offline, then use your browser’s Print command and **Microsoft Print to PDF** if available.
+Choose **Menu → Export**. The current save is the latest one you can include. Use **From** and **Until** to narrow the range on this timeline. Both dates count.
 
-For a 1920 × 1080 PNG, enter an optional display name, choose what to reveal and check the preview. No automatic uploads occur. Review books and pictures yourself before sharing.
+- **Campaign book** opens with **The Chronicle**, a short selection of changes. Choose **The Complete Record** for every selected entry and its enabled details. Switch between printable HTML and plain text. The preview shows the opening in a reading view. Open the saved HTML offline to see the whole book. Use your browser’s Print command for A4, US Letter or **Microsoft Print to PDF**. Turn off browser headers and footers to keep local file paths off the page.
+- **Campaign portrait** makes a landscape PNG at 1920 × 1080 or a portrait at 1080 × 1350. The map shows the last selected save. The largest company and highest balance cover only the selected dates.
+- **Map comparison** places two political maps side by side at the same scale. The count is the number of places with different controlling kingdoms at the two dates. A place that changed hands and returned to its old kingdom counts as unchanged. Both saves need political records and settlement positions. Borders are estimates. Without local terrain, the Atlas labels the map as schematic.
+
+Leave the name off for an anonymous heading, choose the character name or enter a sharing alias. A custom title and subtitle are optional. **Privacy and details** lets you include gold, holdings, the campaign label or personal notes. All four start off. In a book, notes belong to journal entries. A portrait can show an excerpt from the last selected note. Comparisons always show political control and omit personal holdings and notes.
+
+After changing a setting, choose **Preview**, then **Save** and a new local filename. Check your own text, names and map labels before sharing. Nothing is uploaded.
 
 ## Troubleshooting and removal
 

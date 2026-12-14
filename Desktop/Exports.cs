@@ -44,7 +44,7 @@ sealed partial class ExportWindow : Window
     readonly ScrollViewer controls;
     readonly Border preview=new(){BorderBrush=Hairline,BorderThickness=new Thickness(1),Padding=new Thickness(7)};
     readonly TextBox alias=Field("Sharing alias"),title=Field("Custom title"),subtitle=Field("Subtitle");
-    readonly CheckBox name,level,gold,army,realm,map,fiefs,standing,milestones,notes,campaign,stats;
+    readonly CheckBox name,level,gold,army,realm,map,fiefs,standing,milestones,notes,campaign,stats,journal,detail;
     readonly Button edition,output,orientation,advanced;
     bool complete,plain,open;
     CancellationTokenSource? active;
@@ -136,6 +136,9 @@ sealed partial class ExportWindow : Window
         fiefs=Option(privacy,"Personal fiefs and holders",false);
         standing=Option(privacy,"Renown and standing",true);
         milestones=Option(privacy,"Milestones and quests",true);
+        journal=Option(privacy,"Chronological journal",true);
+        detail=Option(privacy,"Political events and individual transfers",true);
+        journal.IsCheckedChanged+=(_,_)=>SetOptions();
         stats=Option(privacy,"Personal records table",true);
         campaign=Option(privacy,"Journal campaign name",false);
         notes=Option(privacy,"Personal notes",false);
@@ -181,7 +184,9 @@ sealed partial class ExportWindow : Window
         privacy.IsVisible=open;
         identity.IsVisible=!open;
         foreach(var control in new[]{level,army,gold,fiefs,standing,milestones,notes})control.IsVisible=!Pair;
-        stats.IsVisible=Book;
+        journal.IsVisible=stats.IsVisible=Book;
+        detail.IsVisible=Book && journal.IsChecked==true;
+        notes.IsEnabled=!Book || journal.IsChecked==true;
         campaign.IsVisible=!Pair;
         map.IsVisible=!Pair && (!Book || !plain);
         realm.IsVisible=!Pair;
@@ -232,8 +237,9 @@ sealed partial class ExportWindow : Window
     Sharing Options()=>new(name.IsChecked==true,alias.Text??"",title.Text??"",subtitle.Text??"",
         !Pair && level.IsChecked==true,!Pair && gold.IsChecked==true,!Pair && army.IsChecked==true,
         Pair || realm.IsChecked==true,Pair || map.IsChecked==true,!Pair && fiefs.IsChecked==true,
-        !Pair && standing.IsChecked==true,!Pair && milestones.IsChecked==true,!Pair && notes.IsChecked==true,
-        !Pair && campaign.IsChecked==true,stats.IsChecked==true,complete?Edition.Complete:Edition.Chronicle);
+        !Pair && standing.IsChecked==true,!Pair && milestones.IsChecked==true,!Pair && notes.IsEnabled && notes.IsChecked==true,
+        !Pair && campaign.IsChecked==true,stats.IsChecked==true,complete?Edition.Complete:Edition.Chronicle,
+        !Book || journal.IsChecked==true,!Book || detail.IsChecked==true);
 
     void Report(Exception e) {
         if(closed)return;

@@ -54,6 +54,8 @@ static class CampaignBook
         .paired{break-before:page}
         table:has(+ footer){break-after:avoid}table:has(+ footer) tr:nth-last-child(-n+4){break-after:avoid}
         footer{margin-top:.55em}footer .rule{margin:.42em auto}footer h3{margin-top:.4em}}
+        header.long h1{font-size:1.85em}header.long i{font-size:1em}
+        header.long{height:auto;min-height:35em}
         </style></head><body><main>
         """;
     static string Illumination()
@@ -123,7 +125,7 @@ static class CampaignBook
                 (show.Holdings && snapshot.Locations.Any(p=>p.Lord==0)?"   ·   Rings mark personal holdings":""));
             Tag("</figure>");
         }
-        Check();Tag(Style);Tag("<header>");
+        Check();Tag(Style);Tag(a.Heading.Length>38 || a.Byline.Length>96?"<header class=long>":"<header>");
         if(html) {
             var vine=Illumination();
             foreach(string side in new[]{"left","right"})Tag($"<img class=\"vine {side}\" alt=\"\" src=\"{vine}\">");
@@ -234,7 +236,7 @@ static class CampaignBook
             if(pair)Tag("</section>");
         }
         bool began=false;
-        for(int i=0;i<path.Length;i++){
+        for(int i=0;show.Journal && i<path.Length;i++){
             Check();
             var item=path[i];
             var passages=a.Events(i,complete);
@@ -284,10 +286,20 @@ static class CampaignBook
                 "Most prisoners" or "Largest company" or "Highest morale" or "Lowest morale"
                     or "Largest company increase" or "Largest company decrease"=>show.Army,
                 _=>false
-            }).Where(r=>r.Value!="0").ToArray();
-            if(highlights.Length>0){
+            }).Where(r=>complete || r.Value!="0").ToArray();
+            var firsts=a.History.Firsts.Where(r=>complete && r.Label!="Earliest save" && (r.Category switch {
+                "Army"=>show.Army, "Quests"=>show.Milestones, "Politics"=>show.Kingdoms,
+                "Holdings"=>show.Holdings, "Personal"=>show.Level, _=>false
+            })).ToArray();
+            if(highlights.Length>0 || firsts.Length>0){
                 Section("Personal records");
-                Table(["Distinction","First observed","Value"],highlights.Select(x=>new[]{x.Label,Account.Stamp(path[x.Position].Info),x.Value}));
+                if(firsts.Length>0)Table(["On the record","First observed","Detail"],firsts.Select(x=>new[]{
+                    x.Label switch {
+                        "Your kingdom"=>"Our own kingdom","Kingdom growth"=>"Territory grew to",
+                        "All 180 settlements under your rule"=>"All 180 under one crown",_=>x.Label
+                    },Account.Stamp(path[x.Position].Info),a.Safe(x.Category=="Quests"?Account.QuestTitle(x.Value):x.Value)
+                }));
+                if(highlights.Length>0)Table(["Distinction","First observed","Value"],highlights.Select(x=>new[]{x.Label,Account.Stamp(path[x.Position].Info),x.Value}));
             }
         }
         Tag("<footer>");Tag(Rule);
