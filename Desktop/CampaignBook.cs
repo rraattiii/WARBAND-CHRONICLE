@@ -26,7 +26,7 @@ static class CampaignBook
         header p{margin:.6em 0}.rule{width:12em;margin:1em auto;display:flex;align-items:center;gap:12px;color:#9c6932}
         .rule:before,.rule:after{content:"";flex:1;height:3px;border-block:1px solid #ae813b}
         .copy{padding:3% 9% 8%}h2{text-align:center;margin:1.65em 0 .62em;font-size:1.78em}
-        h2 span{display:block;letter-spacing:.25em;color:#876227;font-size:.52em;margin-bottom:.45em}
+        h2{break-inside:avoid;page-break-inside:avoid}h2 span{break-after:avoid;display:block;letter-spacing:.25em;color:#876227;font-size:.52em;margin-bottom:.45em}
         h3{font-size:1.1em;margin:1em 0 .38em;font-style:italic}p{margin:.35em 0 .64em;orphans:2;widows:2}
         .opening:first-letter{float:left;font-size:3.5em;line-height:.81;padding:.08em .09em 0 0;color:#85281b}
         figure{margin:1.45em 0;break-inside:avoid}figure img{display:block;width:100%;height:auto}
@@ -208,7 +208,7 @@ static class CampaignBook
             if(show.Reputation) {
                 var relations=a.Nobles.Rows.Select(r=>r.Noble).Where(n=>n.Active==true && n.Relation!=null && n.Relation!=0).ToArray();
                 var strongest=relations.OrderByDescending(n=>Math.Abs((double)n.Relation!.Value)).Take(3).ToArray();
-                if(strongest.Length>0)Para("Our most pronounced relations at the close · "+string.Join(", ",
+                if(strongest.Length>0)Para("The lords who felt most strongly about us · "+string.Join(", ",
                     strongest.Select(n=>a.Safe(n.Name)+" ("+Signed(n.Relation)+")"))+".");
             }
         }

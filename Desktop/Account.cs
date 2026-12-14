@@ -14,7 +14,7 @@ sealed record Sharing(bool Name=false, string Alias="", string Title="", string 
     bool Journal=true, bool Detail=true);
 
 record Passage(string Key, string Text, int Weight, string? Short=null);
-record Leaf(int Index, string Date, string Text);
+record Leaf(int Index, string Date, string Text, string? Summary=null);
 
 sealed class Account
 {
@@ -231,6 +231,25 @@ sealed class Account
         return null;
     }
 
+    // Use the observation itself when a whole name would not fit in the picture.
+    static string Summary(Passage p) => p.Key.Split('/')[0] switch {
+        "warBegan"=>"War broke out", "peaceEstablished"=>"A war ended",
+        "truceBegan"=>"A truce began", "truceEnded" or "truceExpired"=>"A truce ended",
+        "kingdomActive"=>"A kingdom became active", "kingdomInactive"=>"A kingdom fell inactive",
+        "playerKingdomAppeared"=>"Our kingdom appears", "renamed"=>"A kingdom changed name",
+        "marshalChanged"=>"Marshal changed", "leaderChanged"=>"Ruler changed",
+        "playerFactionChanged" or "allegianceChanged"=>"Allegiance changed",
+        "opening"=>"A quest in hand",
+        "quest" when p.Text.StartsWith("We completed")=>"Quest completed",
+        "quest" when p.Text.StartsWith("We failed")=>"Quest failed",
+        "quest" when p.Text.StartsWith("We took up")=>"New quest",
+        "quest"=>"Quest updated", "troop"=>"Recruits in the ranks",
+        "party"=>"Company size changed", "fiefs"=>"Our holdings changed",
+        "gold"=>"Treasury changed", "level"=>"Level changed",
+        "territory"=>"Our kingdom’s lands", "morale"=>"Morale changed",
+        "start"=>"Our first record", _=>"News of the realm"
+    };
+
     public List<Leaf> Timeline(int count)
     {
         var choices=new List<(int Index,Passage Entry)>();
@@ -247,6 +266,6 @@ sealed class Account
             .ThenByDescending(x=>x.Index).Take(count).OrderBy(x=>x.Index);
         return selected.Select(x=>new Leaf(x.Index,Start.CampaignDate==End.CampaignDate?Path[x.Index].Info.CampaignTime:
             Path.Count(p=>p.Info.CampaignDate==Path[x.Index].Info.CampaignDate)>1?Stamp(Path[x.Index].Info):Entry.Date(Path[x.Index].Info),
-            x.Entry.Short??x.Entry.Text)).ToList();
+            x.Entry.Short??x.Entry.Text,Summary(x.Entry))).ToList();
     }
 }

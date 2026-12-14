@@ -88,6 +88,13 @@ class ExportTests
         catch(InvalidDataException){tests++;}
         try{Create([earlier,later,later with{Info=later.Info with{Id=3}}],options);throw new Exception("sibling");}
         catch(InvalidDataException){tests++;}
+        using(var ink=new CampaignPrint(conflict,null,default)){
+            var battle=conflict.Events(1,false).Single(p=>p.Key.StartsWith("warBegan/"));
+            var leaf=Create([earlier,earlier with{Info=later.Info,Politics=[war]}],options with{Level=false,Army=false}).Timeline(3).Last();
+            Check(leaf.Text==battle.Short && ink.CaptionLines(leaf with{Text=new string('X',100)},300,34,true)
+                .SequenceEqual(new[]{"War broke out"}),"whole diplomatic caption");
+            Check(ink.CaptionLines(leaf with{Text="Completed · Collect Five Men"},295,34,true).Length==2,"mobile wrap");
+        }
         using(var gallery=new CampaignPrint(book,null,default)) {
             foreach(var (format,w,h) in new[]{(Format.Landscape,1920,1080),(Format.Portrait,1080,1350),(Format.Comparison,1920,1080)}) {
                 var png=gallery.Picture(format);

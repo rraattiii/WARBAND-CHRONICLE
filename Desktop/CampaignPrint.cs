@@ -135,22 +135,36 @@ sealed partial class CampaignPrint
             var leaf=leaves[i];
             float x=70+gap*(i+.5f);
             Diamond(x,top,10,Wine);Diamond(x,top,4,Vellum);
-            Label(leaf.Date,x,top+(tall?48:34),tall?31:26,gap-12,Wine);
-            if(tall) {
-                int pivot=leaf.Text.IndexOf(' ',leaf.Text.Length/3);
-                using var font=Font(leaf.Text,30);
-                if(pivot>0 && font.MeasureText(leaf.Text)>gap-14){
-                    Label(leaf.Text[..pivot],x,top+86,30,gap-12,Brown);
-                    Label(leaf.Text[(pivot+1)..],x,top+119,30,gap-12,Brown);
-                    continue;
-                }
+            Label(leaf.Date,x,top+(tall?44:34),tall?33:26,gap-14,Wine);
+            float size=tall?34:29;
+            var lines=CaptionLines(leaf,gap-18,size,tall);
+            if(lines.Length==1)Label(lines[0],x,top+(tall?96:67),size,gap-14,Brown);
+            else {
+                Label(lines[0],x,top+82,size,gap-14,Brown);
+                Label(lines[1],x,top+118,size,gap-14,Brown);
             }
-            Label(leaf.Text,x,top+(tall?96:67),tall?30:29,gap-10,Brown);
         }
         if(leaves.Count==0) {
             Label(Count(account.Path.Length,"saved record")+"   ·   "+Account.Stamp(account.End),width/2,top+49,31,width-250,Night);
         }
         Signature(width,top+(tall?152:100));
+    }
+
+    internal string[] CaptionLines(Leaf leaf,float width,float size,bool tall)
+    {
+        string text=leaf.Text.ReplaceLineEndings(" ");
+        using var font=Font(text,size);
+        if(font.MeasureText(text)<=width)return [text];
+        // Balance two whole lines on mobile. Only a personal note may be excerpted.
+        if(tall && text.Length<250) {
+            var split=text.Select((c,i)=>(c,i)).Where(t=>t.c==' ' && t.i>0 && t.i<text.Length-1)
+                .Select(t=>new[]{text[..t.i].TrimEnd(),text[(t.i+1)..].TrimStart()})
+                .MinBy(parts=>Math.Max(font.MeasureText(parts[0]),font.MeasureText(parts[1])));
+            if(split!=null && split.All(line=>font.MeasureText(line)<=width*1.06f))return split;
+        }
+        if(leaf.Summary!=null && tall && font.MeasureText(leaf.Summary)>width)
+            return CaptionLines(leaf with{Text=leaf.Summary,Summary=null},width,size,true);
+        return [leaf.Summary??text];
     }
 
     void Signature(float w,float y){
