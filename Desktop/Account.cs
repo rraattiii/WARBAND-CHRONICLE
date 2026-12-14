@@ -173,7 +173,7 @@ sealed class Account
                 "failed"=>$"We failed “{title}”.",
                 _=>$"“{title}” · {q.Before.State} → {q.After.State}."
             };
-            if(complete && q.After.Objective is {Length:>0} objective && q.After.Objective!=q.Before.Objective)
+            if(complete && Show.Money && Show.Army && Show.Kingdoms && Show.Holdings && q.After.Objective is {Length:>0} objective && q.After.Objective!=q.Before.Objective)
                 text+=" "+objective;
             Add("quest/"+q.QuestId,text,q.Transition=="completedSuccessfully"?88:42,
                 q.Transition=="completedSuccessfully"?"Completed · "+title:q.Transition=="activated"?"Began · "+title:null);
@@ -189,7 +189,9 @@ sealed class Account
             foreach(var c in save.Politics??[]) {
                 var key=$"{c.Kind}/{c.Faction}/{c.Other}";
                 if(c.Kind=="allegianceChanged")key+="/"+ordinal++;
-                Add(key,Politics(c),c.Kind switch {
+                string news=c.Kind=="playerFactionChanged" && old.Allegiance!=null && land.Allegiance==null
+                    ? $"We no longer belonged to {old.Allegiance}." : Politics(c);
+                Add(key,news,c.Kind switch {
                     "playerKingdomAppeared" or "playerFactionChanged"=>80,
                     "warBegan" or "peaceEstablished"=>52,
                     "marshalChanged" or "leaderChanged"=>40,
